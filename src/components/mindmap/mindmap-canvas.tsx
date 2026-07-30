@@ -22,6 +22,7 @@ import { layoutTree, buildFlowNodes, buildFlowEdges } from '@/lib/layout';
 import { MindNodeView, type MindNodeData } from './mind-node';
 import { Toolbar } from './toolbar';
 import { ProvenanceLegend } from './legend';
+import { NodeDetailDrawer } from './node-detail-drawer';
 import { useTheme } from 'next-themes';
 
 const nodeTypes = { mind: MindNodeView };
@@ -34,9 +35,12 @@ function CanvasInner() {
   const customRootId = useStore((s) => s.customRootId);
   const collapsed = useStore((s) => s.collapsed);
   const topK = useStore((s) => s.topK);
+  const summaries = useStore((s) => s.summaries);
+  const selectedNodeId = useStore((s) => s.selectedNodeId);
   const toggleCollapse = useStore((s) => s.toggleCollapse);
   const expandMore = useStore((s) => s.expandMore);
   const reroot = useStore((s) => s.reroot);
+  const setSelectedNode = useStore((s) => s.setSelectedNode);
   const { resolvedTheme } = useTheme();
 
   // Build the full tree view (pure derivation from M2 + view-state).
@@ -60,8 +64,8 @@ function CanvasInner() {
   // Convert to React Flow nodes/edges.
   const flowNodes = useMemo(() => {
     if (!graph || !visible || !tree) return [];
-    return buildFlowNodes(visible, tree, graph, positions);
-  }, [graph, visible, tree, positions]);
+    return buildFlowNodes(visible, tree, graph, positions, summaries);
+  }, [graph, visible, tree, positions, summaries]);
 
   const flowEdges = useMemo(() => {
     if (!graph || !visible || !tree) return [];
@@ -85,22 +89,25 @@ function CanvasInner() {
     return () => clearTimeout(t);
   }, [hierarchyMode, rootMode, customRootId, layoutDirection, fitView]);
 
-  // Click: expand/collapse community & "more" nodes.
+  // Click: expand/collapse community & "more" nodes; open drawer for real nodes.
   const onNodeClick: NodeMouseHandler = useCallback(
     (_, node) => {
       const d = node.data as MindNodeData;
-      // "… +N" node → expand its parent
       if (d.kind === 'more') {
         const parentId = expandMoreNode(node.id);
         if (parentId) expandMore(parentId);
         return;
       }
-      // community / orphans → toggle collapse
       if (d.kind === 'community' || d.kind === 'orphans') {
         toggleCollapse(node.id);
+        return;
+      }
+      // real node → open detail drawer
+      if (d.kind === 'real') {
+        setSelectedNode(node.id);
       }
     },
-    [toggleCollapse, expandMore]
+    [toggleCollapse, expandMore, setSelectedNode]
   );
 
   // Double-click a real node → re-root the tree there (re-BFS).
@@ -125,6 +132,11 @@ function CanvasInner() {
     return isDark ? '#3b82f6' : '#60a5fa';
   };
 
+  // Highlight selected node
+  const nodesWithSelection = nodes.map((n) =>
+    n.id === selectedNodeId ? { ...n, selected: true } : { ...n, selected: false }
+  );
+
   return (
     <div className="relative flex h-full w-full flex-col">
       <div className="p-2">
@@ -132,7 +144,7 @@ function CanvasInner() {
       </div>
       <div className="relative flex-1">
         <ReactFlow
-          nodes={nodes}
+          nodes={nodesWithSelection}
           edges={edges}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
@@ -159,6 +171,7 @@ function CanvasInner() {
           <ProvenanceLegend />
         </ReactFlow>
       </div>
+      <NodeDetailDrawer />
     </div>
   );
 }

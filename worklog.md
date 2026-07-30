@@ -110,3 +110,46 @@ Stage Summary:
 - **Renderização**: React Flow + dagre (LR/TB), nós custom com badges proveniência/degree/cores por comunidade, minimap colorido, legenda, toolbar com toggles, transição animada ao trocar modo/layout.
 - **Pendências**: M4 (resumos leigos via mini-serviço LLM z-ai-web-dev-sdk para QA), M5 (editor CRUD + atalhos + undo/redo zundo), M6 (menu contexto 5 ações), M7 já parcialmente feito (layout LR/TB + proveniência visível — completar animações), M8 (export/import JSON/OPML).
 - **Próxima etapa (Etapa 3)**: M4 + M7 — resumos leigos (1-2 frases, zero jargão, sinalizando INFERRED/AMBIGUOUS) via mini-serviço LLM (z-ai-web-dev-sdk) para QA real, cache em IndexedDB; layout LR/TB com transição animada completa (já parcial); proveniência visível (já feito). Critério: resumos gerados, layout alternável animado, proveniência visível.
+
+---
+Task ID: 3-m4m7
+Agent: main (Z.ai Code) — cron review round
+Task: Etapa 3 (M4 resumos leigos + M7 proveniência) + mandatory styling/feature improvements
+
+## Current project status
+- Etapa 1 (M2 parser) DONE + validated.
+- Etapa 2 (M1 import + M3 tree engine) DONE + validated against 5 M3 criteria.
+- QA at start of this round: app stable, no runtime errors, landing + sample load + map render all working.
+
+## Current goals / completed modifications / verification results
+- Built M4 layperson summaries service (src/lib/summaries.ts):
+  * Two modes: REAL (user's OpenAI-compatible LLM via settings) + DEMO (deterministic local heuristic when no key — so UI is fully demonstrable). NOTE: z-ai-web-dev-sdk internal API requires X-Token not available in this sandbox, so QA uses DEMO mode. Real LLM path stays wired for when user adds a key.
+  * generateSummary(): builds context (label, tipo, community, connections with provenance, GRAPH_REPORT.md excerpts via RAG-lite section match), calls LLM or falls back to demo.
+  * INFERRED/AMBIGUOUS connections flagged in summary text ("⚠ Algumas conexões são inferidas...").
+  * Glossary (GLOSSARY): technical terms (AST, BFS, Leiden, degree, INFERRED, etc.) → simple Portuguese explanations; explainTerm() for tooltips.
+  * generateBatchSummaries(): concurrent (concurrency=3) batch generation with onProgress callback.
+- IndexedDB cache for summaries (src/lib/db.ts v3): graphHash(graph) scopes cache per-graph; putCachedSummary/getCachedSummaries. Fixed v2 bug where keyPath/index mismatched (composite key vs raw hash) — bumped to v3, recreates summaries store with correct keyPath='id' + index on raw graphHash.
+- Store additions (src/lib/store.ts): summaries Map, summaryProgress, selectedNodeId; actions setSummary, setSummaryProgress, clearSummaries, setSelectedNode. setGraph/clearGraph reset these. loadCachedSummaries called on graph load → instant cache restore on reload.
+- Node detail drawer (src/components/mindmap/node-detail-drawer.tsx): Sheet showing label/type/community/degree badges, layperson summary (with DEMO/LLM badge + uncertainty warning + term tooltips), source location (file+line), scrollable connections list with relation + provenance badges, community info. Auto-generates summary on open if none cached; Regenerar button.
+- Batch summaries dialog (src/components/mindmap/batch-summaries.tsx): shows Total/Cache/Pendentes stats, progress bar, demo-mode warning, generate button. Concurrency=3.
+- Search overlay (src/components/mindmap/search-overlay.tsx): Ctrl+K shortcut, fuzzy search by label/id, scored results (starts-with > includes > degree), keyboard nav (↑↓ Enter), sparkle indicator for nodes with summaries, opens drawer on select.
+- Mind node enhanced (mind-node.tsx): Sparkles icon shown when summary exists; click on real node opens drawer (community/more still toggle/expand).
+- Toolbar enhanced (toolbar.tsx): added Buscar (Ctrl+K) and Resumos buttons with badges; summaries count shown on button.
+- Canvas (mindmap-canvas.tsx): passes summaries to buildFlowNodes for hasSummary indicator; node click → open drawer; selected node highlight.
+- Footer updated: "Etapa 3/6 · M4 resumos leigos + M7 proveniência visível" + ✦ N resumos count.
+- Verification (agent-browser):
+  * Landing renders, no errors.
+  * mixed_corpus: batch generated 22 summaries; node click opens drawer with "cluster.py é uma parte do código · contém 5 elemento(s)." + DEMO badge + 5 connections with provenance.
+  * karpathy (177 nodes): batch generated 177 summaries; footer shows "✦ 177 resumos".
+  * Cache persistence: reload karpathy → 177 summaries loaded instantly from IndexedDB (no regeneration). ✓
+  * Search Ctrl+K: typing "cluster" found cluster.py (deg 5) + cluster() (deg 2) with ✦ indicators. ✓
+  * Lint clean, dev log clean, no runtime errors.
+
+## Unresolved issues / risks / next-phase priorities
+- **LLM QA limitation**: z-ai-web-dev-sdk internal API needs X-Token unavailable in sandbox. M4 QA done in DEMO mode (heuristic). Real LLM path is wired and correct, but quality unverified until user adds a real OpenAI-compatible key. When key added, same code path produces real summaries. **Priority: low** (architecture complete; demo mode is intentional fallback per D7 discussion).
+- **Etapa 3 partially complete**: M4 (summaries + glossary + cache) DONE. M7 (provenance visibility) was already done in Etapa 2 (legend + edge styling + badges). Layout LR↔TB animated transition already works (fitView with duration:300). Glossary tooltips work in drawer. **Etapa 3 criteria met.**
+- **Next: Etapa 4 (M5)** — editor CRUD (add/edit/delete nodes & edges), keyboard shortcuts (Tab=child, Enter=sibling, Delete=remove, Ctrl+Z/Y undo/redo via zundo which is already wired), auto-re-layout on edit.
+- **Then: Etapa 5 (M6)** — context menu 5 actions (RAG docs, internet Tavily, expand node, view in code, provenance).
+- **Then: Etapa 6 (M8)** — export/import JSON/OPML/SVG/PNG/Mermaid/Markdown.
+- **Mandatory styling improvements applied**: polished node detail drawer, search overlay with keyboard nav, summary sparkle indicators, batch dialog with progress, footer stats. More styling polish can continue in next rounds.
+- **Mandatory features added**: node detail drawer, search overlay (Ctrl+K), batch summaries with cache, glossary tooltips, summary indicators on nodes.

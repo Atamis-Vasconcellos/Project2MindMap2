@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useStore } from '@/lib/store';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,9 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { Users, FolderTree, GitBranch, ArrowRight, ArrowDown, Expand, Shrink } from 'lucide-react';
+import { Users, FolderTree, GitBranch, ArrowRight, ArrowDown, Expand, Shrink, Sparkles, Search, X, Check } from 'lucide-react';
+import { BatchSummariesDialog } from './batch-summaries';
+import { SearchOverlay } from './search-overlay';
 
 export function Toolbar() {
   const hierarchyMode = useStore((s) => s.hierarchyMode);
@@ -23,6 +26,9 @@ export function Toolbar() {
   const setLayoutDirection = useStore((s) => s.setLayoutDirection);
   const setTopK = useStore((s) => s.setTopK);
   const graph = useStore((s) => s.graph);
+  const summaries = useStore((s) => s.summaries);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const collapsed = useStore((s) => s.collapsed);
   const toggleCollapse = useStore((s) => s.toggleCollapse);
 
@@ -190,7 +196,44 @@ export function Toolbar() {
           </TooltipTrigger>
           <TooltipContent>Colapsar/expandir todas as comunidades</TooltipContent>
         </Tooltip>
+
+        <Separator orientation="vertical" className="h-6" />
+
+        {/* Search */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="outline" size="sm" onClick={() => setSearchOpen(true)} className="h-7 gap-1.5">
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Buscar</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Buscar nós por nome/label (Ctrl+K)</TooltipContent>
+        </Tooltip>
+
+        {/* Generate summaries */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant={summaries.size > 0 ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setBatchOpen(true)}
+              className="h-7 gap-1.5"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Resumos</span>
+              {summaries.size > 0 && (
+                <span className="ml-0.5 rounded bg-background/30 px-1 text-[9px] font-mono tabular-nums">
+                  {summaries.size}
+                </span>
+              )}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Gerar resumos leigos em lote (M4)</TooltipContent>
+        </Tooltip>
       </div>
+
+      <BatchSummariesDialog open={batchOpen} onOpenChange={setBatchOpen} />
+      <SearchOverlay open={searchOpen} onOpenChange={setSearchOpen} />
     </TooltipProvider>
   );
 }

@@ -71,6 +71,12 @@ interface AppState {
   /** top-K nodes per community shown before "… +N" expansion. */
   topK: number;
 
+  // --- M4 summaries (layperson explanations cache) ---
+  summaries: Map<string, import('./summaries').NodeSummary>;
+  summaryProgress: { done: number; total: number; running: boolean } | null;
+  /** Currently selected node id (for detail drawer). */
+  selectedNodeId: string | null;
+
   // --- settings ---
   settings: Settings;
   settingsOpen: boolean;
@@ -88,6 +94,12 @@ interface AppState {
   /** Re-root the tree at a given node (switches to BFS mode). */
   reroot: (id: string) => void;
   setTopK: (k: number) => void;
+
+  // --- M4 summary actions ---
+  setSummary: (nodeId: string, summary: import('./summaries').NodeSummary) => void;
+  setSummaryProgress: (p: { done: number; total: number; running: boolean } | null) => void;
+  clearSummaries: () => void;
+  setSelectedNode: (id: string | null) => void;
   setSettings: (patch: Partial<Settings>) => void;
   setSettingsOpen: (open: boolean) => void;
 }
@@ -104,6 +116,11 @@ export const useStore = create<AppState>()(
       customRootId: null,
       collapsed: new Set<string>(),
       topK: 5,
+
+      // M4 summaries
+      summaries: new Map<string, import('./summaries').NodeSummary>(),
+      summaryProgress: null,
+      selectedNodeId: null,
 
       settings: loadSettings(),
       settingsOpen: false,
@@ -128,11 +145,22 @@ export const useStore = create<AppState>()(
             hierarchyMode: 'communities' as HierarchyMode,
             rootMode: 'synthetic' as RootMode,
             layoutDirection: 'LR' as LayoutDirection,
+            summaries: new Map(),
+            summaryProgress: null,
+            selectedNodeId: null,
           };
         }),
 
       clearGraph: () =>
-        set({ graph: null, lastParse: null, collapsed: new Set<string>(), customRootId: null }),
+        set({
+          graph: null,
+          lastParse: null,
+          collapsed: new Set<string>(),
+          customRootId: null,
+          summaries: new Map(),
+          summaryProgress: null,
+          selectedNodeId: null,
+        }),
 
       setHierarchyMode: (m) =>
         set((s) => {
@@ -171,6 +199,17 @@ export const useStore = create<AppState>()(
       reroot: (id: string) =>
         set({ customRootId: id, hierarchyMode: 'bfs', collapsed: new Set<string>() }),
       setTopK: (k) => set({ topK: Math.max(1, Math.min(50, k)) }),
+
+      // M4 summary actions
+      setSummary: (nodeId, summary) =>
+        set((s) => {
+          const next = new Map(s.summaries);
+          next.set(nodeId, summary);
+          return { summaries: next };
+        }),
+      setSummaryProgress: (p) => set({ summaryProgress: p }),
+      clearSummaries: () => set({ summaries: new Map(), summaryProgress: null }),
+      setSelectedNode: (id) => set({ selectedNodeId: id }),
 
       setSettings: (patch) =>
         set((s) => {

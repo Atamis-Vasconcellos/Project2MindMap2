@@ -57,7 +57,8 @@ export function buildFlowNodes(
   visible: VisibleTree,
   tree: TreeView,
   graph: MindGraph,
-  positions: Map<string, { x: number; y: number }>
+  positions: Map<string, { x: number; y: number }>,
+  summaries?: Map<string, unknown>
 ): Node[] {
   const nodes: Node[] = [];
   for (const id of visible.visibleNodeIds) {
@@ -78,7 +79,7 @@ export function buildFlowNodes(
       community = syn.community;
       collapsed = false;
       if (syn.kind === 'community' || syn.kind === 'orphans') {
-        collapsed = true; // these are collapsible
+        collapsed = true;
       }
     } else if (real) {
       label = real.label;
@@ -86,7 +87,6 @@ export function buildFlowNodes(
       community = real.community;
       tipo = real.tipo;
       degree = real.degree;
-      // worst provenance among the node's edges (for badge)
       provenance = worstProvenance(graph, id);
       collapsed = false;
     } else {
@@ -106,6 +106,7 @@ export function buildFlowNodes(
         provenance,
         collapsed,
         isCollapsed: collapsed && (tree.children.get(id)?.length ?? 0) > 0,
+        hasSummary: summaries?.has(id) ?? false,
       },
     });
   }

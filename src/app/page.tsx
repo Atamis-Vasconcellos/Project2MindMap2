@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { parseGraphJson, parseReport } from '@/lib/parser';
 import { useStore } from '@/lib/store';
 import type { GraphDoc } from '@/lib/types';
+import { getCachedSummaries, graphHash } from '@/lib/db';
 import { DiagnosticPanel } from '@/components/diagnostics/diagnostic-panel';
 import { ImportDropzone } from '@/components/import/import-dropzone';
 import { GitHubImport } from '@/components/import/github-import';
@@ -32,11 +33,27 @@ interface CollectedFile {
 export default function Home() {
   const graph = useStore((s) => s.graph);
   const lastParse = useStore((s) => s.lastParse);
+  const summariesCount = useStore((s) => s.summaries.size);
   const setGraph = useStore((s) => s.setGraph);
   const clearGraph = useStore((s) => s.clearGraph);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
+  const setSummary = useStore((s) => s.setSummary);
   const [loading, setLoading] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'mapa' | 'diag'>('mapa');
+
+  /** Load cached summaries from IndexedDB into the store (if any). */
+  const loadCachedSummaries = useCallback(
+    async (g: NonNullable<typeof graph>) => {
+      try {
+        const hash = graphHash(g);
+        const cached = await getCachedSummaries(hash);
+        for (const [id, s] of cached) setSummary(id, s);
+      } catch {
+        /* IndexedDB unavailable — ignore */
+      }
+    },
+    [setSummary]
+  );
 
   /** Import collected files (graph.json + optional .md). */
   const handleFiles = useCallback(
@@ -89,7 +106,8 @@ export default function Home() {
           }
         }
         setGraph(result, repoName);
-        if (result.ok) {
+        if (result.ok && result.graph) {
+          loadCachedSummaries(result.graph);
           toast.success('Grafo importado', {
             description: `${Object.keys(result.graph?.nodes ?? {}).length} nós · ${docs.length} docs .md`,
           });
@@ -99,7 +117,7 @@ export default function Home() {
         setLoading(null);
       }
     },
-    [setGraph]
+    [setGraph, loadCachedSummaries]
   );
 
   /** GitHub: after fetching .md, also try to fetch graph.json from graphify-out/. */
@@ -177,12 +195,15 @@ export default function Home() {
           }
         }
         setGraph(result, sampleId);
-        if (result.ok) setActiveTab('mapa');
+        if (result.ok && result.graph) {
+          loadCachedSummaries(result.graph);
+          setActiveTab('mapa');
+        }
       } finally {
         setLoading(null);
       }
     },
-    [setGraph]
+    [setGraph, loadCachedSummaries]
   );
 
   return (
@@ -298,13 +319,17 @@ export default function Home() {
       <footer className="mt-auto border-t bg-background/80 backdrop-blur">
         <div className="container mx-auto px-4 py-3 text-xs text-muted-foreground flex items-center justify-between">
           <span>
-            Project2MindMap · Etapa 2/6 · M1 import + M3 motor de árvore (BFS/cross-links/divulgação
-            progressiva)
+            Project2MindMap · Etapa 3/6 · M4 resumos leigos + M7 proveniência visível
           </span>
           {graph && (
-            <span className="font-mono">
-              {Object.keys(graph.nodes).length} nós · {graph.edges.length} arestas ·{' '}
-              {graph.edges.filter((e) => e.proveniencia === 'INFERRED').length} INFERRED
+            <span className="font-mono flex items-center gap-3">
+              <span>
+                {Object.keys(graph.nodes).length} nós · {graph.edges.length} arestas ·{' '}
+                {graph.edges.filter((e) => e.proveniencia === 'INFERRED').length} INFERRED
+              </span>
+              {summariesCount > 0 && (
+                <span className="text-primary">✦ {summariesCount} resumos</span>
+              )}
             </span>
           )}
         </div>

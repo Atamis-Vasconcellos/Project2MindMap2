@@ -2,7 +2,7 @@
 
 import { memo } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { ChevronRight, ChevronDown, FileCode, FileText, Network, Users, MoreHorizontal, FolderX, Boxes } from 'lucide-react';
+import { ChevronRight, ChevronDown, FileCode, FileText, Network, Users, MoreHorizontal, FolderX, Boxes, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Provenance } from '@/lib/types';
 
@@ -15,6 +15,7 @@ export interface MindNodeData {
   provenance?: Provenance;
   collapsed?: boolean;
   isCollapsed?: boolean;
+  hasSummary?: boolean;
   [key: string]: unknown;
 }
 
@@ -107,6 +108,10 @@ function MindNodeComponent({ data, selected }: NodeProps) {
         >
           {PROV_BADGE[d.provenance].label}
         </span>
+      )}
+
+      {d.hasSummary && d.kind === 'real' && (
+        <Sparkles className="h-3 w-3 text-primary shrink-0" title="Resumo leigo disponível — clique para ver" />
       )}
 
       {d.kind === 'real' && d.degree !== undefined && d.degree > 0 && (

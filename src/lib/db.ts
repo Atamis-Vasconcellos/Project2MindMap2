@@ -1,13 +1,15 @@
 /**
- * Project2MindMap — Persistência IndexedDB (M1)
+ * Project2MindMap — Persistência IndexedDB (M1 + M4 cache)
  *
  * Stores the full project (M2 graph + view-state) so reloading doesn't lose work.
+ * Also stores per-node layperson summaries (M4 cache) keyed by node id.
  * Uses `idb` for a thin promise wrapper. Settings stay in localStorage (store.ts).
  */
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { MindGraph } from './types';
 import type { HierarchyMode, LayoutDirection, RootMode } from './store';
+import type { NodeSummary } from './summaries';
 
 interface P2MMProject {
   id: string;
@@ -23,17 +25,30 @@ interface P2MMProject {
   updatedAt: number;
 }
 
+interface SummaryRecord extends NodeSummary {
+  /** Primary key: `${graphHash}:${nodeId}` (unique per node per graph). */
+  id: string;
+  /** Raw graph hash (for index query). */
+  graphHash: string;
+}
+
 interface P2MMSchema extends DBSchema {
   projects: {
     key: string;
     value: P2MMProject;
     indexes: { 'by-updatedAt': number };
   };
+  summaries: {
+    key: string; // `${graphHash}:${nodeId}`
+    value: SummaryRecord;
+    indexes: { 'by-graphHash': string }; // raw graphHash for range query
+  };
 }
 
 const DB_NAME = 'p2mm';
-const DB_VERSION = 1;
-const STORE = 'projects';
+const DB_VERSION = 3;
+const PROJECTS = 'projects';
+const SUMMARIES = 'summaries';
 
 let dbPromise: Promise<IDBPDatabase<P2MMSchema>> | null = null;
 
@@ -43,10 +58,20 @@ function getDB() {
   }
   if (!dbPromise) {
     dbPromise = openDB<P2MMSchema>(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        if (!db.objectStoreNames.contains(STORE)) {
-          const store = db.createObjectStore(STORE, { keyPath: 'id' });
-          store.createIndex('by-updatedAt', 'updatedAt');
+      upgrade(db, oldVersion) {
+        if (oldVersion < 1) {
+          if (!db.objectStoreNames.contains(PROJECTS)) {
+            const store = db.createObjectStore(PROJECTS, { keyPath: 'id' });
+            store.createIndex('by-updatedAt', 'updatedAt');
+          }
+        }
+        if (oldVersion < 3) {
+          // v2 had wrong keyPath; v3 recreates the summaries store correctly.
+          if (db.objectStoreNames.contains(SUMMARIES)) {
+            db.deleteObjectStore(SUMMARIES);
+          }
+          const store = db.createObjectStore(SUMMARIES, { keyPath: 'id' });
+          store.createIndex('by-graphHash', 'graphHash');
         }
       },
     });
@@ -54,25 +79,68 @@ function getDB() {
   return dbPromise;
 }
 
+// --- Projects ---
+
 export async function saveProject(project: P2MMProject): Promise<void> {
   const db = await getDB();
-  await db.put(STORE, project);
+  await db.put(PROJECTS, project);
 }
 
 export async function loadProject(id: string): Promise<P2MMProject | undefined> {
   const db = await getDB();
-  return db.get(STORE, id);
+  return db.get(PROJECTS, id);
 }
 
 export async function listProjects(): Promise<P2MMProject[]> {
   const db = await getDB();
-  const all = await db.getAllFromIndex(STORE, 'by-updatedAt');
-  return all.reverse(); // most recent first
+  const all = await db.getAllFromIndex(PROJECTS, 'by-updatedAt');
+  return all.reverse();
 }
 
 export async function deleteProject(id: string): Promise<void> {
   const db = await getDB();
-  await db.delete(STORE, id);
+  await db.delete(PROJECTS, id);
 }
 
-export type { P2MMProject };
+// --- Summaries cache (M4) ---
+
+/** Compute a stable hash for a graph (so summaries cache is scoped per-graph). */
+export function graphHash(graph: MindGraph): string {
+  // Cheap hash: node count + edge count + first/last node id + repoName.
+  // Good enough to invalidate cache when graph changes meaningfully.
+  const nodeIds = Object.keys(graph.nodes);
+  const sig = `${graph.meta.repoName ?? ''}|${nodeIds.length}|${graph.edges.length}|${nodeIds[0] ?? ''}|${nodeIds[nodeIds.length - 1] ?? ''}`;
+  let h = 0;
+  for (let i = 0; i < sig.length; i++) {
+    h = (Math.imul(31, h) + sig.charCodeAt(i)) | 0;
+  }
+  return (h >>> 0).toString(36);
+}
+
+export async function getCachedSummaries(hash: string): Promise<Map<string, NodeSummary>> {
+  const db = await getDB();
+  const all = await db.getAllFromIndex(SUMMARIES, 'by-graphHash', hash);
+  const map = new Map<string, NodeSummary>();
+  for (const r of all) map.set(r.nodeId, r);
+  return map;
+}
+
+export async function putCachedSummary(hash: string, summary: NodeSummary): Promise<void> {
+  const db = await getDB();
+  const record: SummaryRecord = {
+    ...summary,
+    id: `${hash}:${summary.nodeId}`,
+    graphHash: hash,
+  };
+  await db.put(SUMMARIES, record);
+}
+
+export async function clearSummaries(hash: string): Promise<void> {
+  const db = await getDB();
+  const keys = await db.getAllKeysFromIndex(SUMMARIES, 'by-graphHash', hash);
+  const tx = db.transaction(SUMMARIES, 'readwrite');
+  for (const k of keys) await tx.store.delete(k);
+  await tx.done;
+}
+
+export type { P2MMProject, SummaryRecord };
