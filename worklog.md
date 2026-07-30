@@ -38,3 +38,32 @@ Stage Summary:
   - top-level `{nodes:[],edges:[]}` → real is `{directed,multigraph,graph,nodes,links,hyperedges}`; edge key is `links` NOT `edges`.
 - **Real sample produced in this sandbox** at `/tmp/gftest/graphify-out/graph.json` (current v0.9.30 schema) — 22 nodes, 31 links, 0 hyperedges. Older real samples in `/tmp/graphify/{mixed,httpx,karpathy}_graph.json` (older schema, with `_src`/`_tgt`, without `confidence_score`/`_origin`/`context`/`hyperedges`).
 - **Parser must be tolerant**: handle BOTH old (`_src`/`_tgt`, no `confidence_score`, no `hyperedges`) and new (v0.9.30) schemas. Treat all node/link fields except the required ones as optional. Read edges from `links` key (fall back to `edges` if absent). For semantic edge direction on undirected graph, prefer `_src`/`_tgt` when present (old schema), else `source`/`target`.
+
+---
+Task ID: 1-m2
+Agent: main (Z.ai Code)
+Task: Etapa 1 (M2) — parser defensivo do graph.json real → modelo interno, preservando comunidades/degree/proveniência
+
+Work Log:
+- Recebidas decisões do usuário: D1(a) Next.js-as-SPA, D2(a) estrito sem backend, D3 substituído pela especificação reescrita de M3 (motor único), D5 modelo interno, D6 tela Diagnostics, D7(b) mini-serviço LLM p/ QA futuro, D9 confirmadas deps, D11 nome "Project2MindMap", D12 ETAPA 0 inegociável (já feita).
+- Instaladas deps: @xyflow/react@12.11.2, @dagrejs/dagre@3.0.0, idb@8.0.3, flexsearch@0.8.212, zundo@2.3.0, html-to-image, file-saver, @types/file-saver.
+- Criado src/lib/types.ts: modelo interno MindGraph/MindNode/MindEdge/MindHyperedge mapeando 1:1 os campos reais do Graphify (file_type, source_file+source_location, community, confidence=proveniencia, relation, _src/_tgt legacy, hyperedges). degree computado (não vem no JSON). extras[] preserva campos desconhecidos p/ round-trip sem perda.
+- Criado src/lib/parser.ts: parseGraphJson() lê NetworkX node_link_data, aceita "links" (padrão) e "edges" (fallback), valida campos required, detecta schema variant (legacy _src/_tgt vs v0.9.30+), mapeia direção semântica via _src/_tgt quando presente senão source/target, computa degree, rejeita arquivos inválidos com mensagem clara. parseReport() extrai seções do GRAPH_REPORT.md p/ RAG futuro.
+- Criado src/lib/store.ts: Zustand + zundo (temporal) p/ undo/redo futuro (M5). Estado: graph M2 imutável + view-state M3 (hierarchyMode, rootMode, layoutDirection, customRootId, collapsed, topK) + settings (localStorage).
+- Copiadas 4 amostras reais para public/samples/: build_v0.9.30.json (22 nós, só EXTRACTED, schema novo), mixed_corpus.json (22 nós, 19 EXTRACTED/19 INFERRED, schema legacy _src/_tgt), httpx.json (144 nós, 330 arestas, 174 EXTRACTED/156 INFERRED), karpathy.json (177 nós, 246 arestas). Reports .md correspondentes também.
+- Criada UI: src/app/page.tsx (landing com hero + dropzone + 4 amostras + sticky footer), src/components/import/import-dropzone.tsx (drag&drop), src/components/diagnostics/diagnostic-panel.tsx (stats: nós/arestas/comunidades/hyperedges + distribuição proveniência com Progress + enum relation + file_type + top-10 god nodes por degree + avisos defensivos + validação M2), src/components/settings/settings-sheet.tsx (LLM base URL/modelo/chave, Tavily, GitHub PAT com toggle de visibilidade).
+- Lint: limpo (zero erros). Dev server: porta 3000, sem erros de hidratação.
+- QA com agent-browser: 
+  * Landing renderiza com header sticky + footer sticky + 4 amostras + dropzone.
+  * Amostra mixed_corpus: parser reportou 22 nós, 38 arestas, 5 comunidades, schema legacy(_src/_tgt), 19 EXTRACTED/19 INFERRED/0 AMBIGUOUS, god node "analyze.py" deg 12. CRUZADO com ground truth do JSON real — bateu exatamente.
+  * Amostra httpx: 144 nós, 330 arestas, 6 comunidades, 174 EXTRACTED/156 INFERRED, top degree 26 (client_client). Bate com ground truth.
+  * Arquivo inválido ({"foo":"bar"}) → rejeição clara: 'Campo "nodes" ausente ou não é array.'
+  * JSON sintaticamente quebrado → rejeição clara: 'Arquivo "broken.txt" não é JSON válido.'
+  * Settings sheet abre com todos os campos (Base URL, Modelo, Chave API com toggle eye, Tavily, GitHub PAT).
+
+Stage Summary:
+- **Etapa 1 (M2) CONCLUÍDA e validada no navegador.** Parser lê graph.json REAL do Graphify (4 amostras: 1 v0.9.30 + 3 legacy com INFERRED) e modelo interno preserva comunidades, degree (computado) e proveniência (EXTRACTED/INFERRED/AMBIGUOUS). Schema legacy (_src/_tgt) e v0.9.30+ ambos suportados.
+- **Critério de validação D6 atendido**: tela Diagnostics mostra nº nós/arestas/comunidades, distribuição de proveniência, enum de relation, top-10 god nodes por degree, avisos defensivos. Números cruzam exatamente com a ground truth dos JSONs reais.
+- **Arquitetura pronta para M3**: grafo M2 é imutável no store; view-state M3 (hierarchyMode/rootMode/layoutDirection/customRootId/collapsed/topK) é separado e derivado. zundo wired para undo/redo futuro.
+- **Pendências**: M1 (drag&drop de pasta graphify-out/ + GitHub fetch + persistência IndexedDB), M3 (motor de árvore), M4 (resumos leigos via mini-serviço LLM), M5-M8.
+- **Próxima etapa (Etapa 2)**: M1 + M3 — importar graphify-out/ completo + motor único de árvore (BFS por degree desc, cross-links quebram ciclos, orphans no ramo "Outros", toggle raiz synthetic/forest/real, modos Comunidades/Módulos/BFS, divulgação progressiva com top-K + "… +N nós", re-enraizamento livre). Critérios de validação do M3: determinismo, ciclos→cross-links contáveis, nenhum nó perdido, re-enraizar/modo não alteram M2, ~2000 nós utilizável via colapso.
