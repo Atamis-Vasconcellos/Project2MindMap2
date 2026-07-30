@@ -43,12 +43,28 @@ interface P2MMSchema extends DBSchema {
     value: SummaryRecord;
     indexes: { 'by-graphHash': string }; // raw graphHash for range query
   };
+  edits: {
+    key: string; // graphHash (one record per graph)
+    value: EditRecord;
+  };
+}
+
+interface EditRecord {
+  graphHash: string;
+  /** Serialized EditLayer (Set→array for IndexedDB compatibility). */
+  addedNodes: Record<string, unknown>;
+  renamed: Record<string, string>;
+  deleted: string[];
+  addedEdges: Array<{ parentId: string; childId: string }>;
+  deletedEdges: string[];
+  updatedAt: number;
 }
 
 const DB_NAME = 'p2mm';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const PROJECTS = 'projects';
 const SUMMARIES = 'summaries';
+const EDITS = 'edits';
 
 let dbPromise: Promise<IDBPDatabase<P2MMSchema>> | null = null;
 
@@ -72,6 +88,12 @@ function getDB() {
           }
           const store = db.createObjectStore(SUMMARIES, { keyPath: 'id' });
           store.createIndex('by-graphHash', 'graphHash');
+        }
+        if (oldVersion < 4) {
+          // v4: add edits store for persisting the M5 edit layer.
+          if (!db.objectStoreNames.contains(EDITS)) {
+            db.createObjectStore(EDITS, { keyPath: 'graphHash' });
+          }
         }
       },
     });
@@ -143,4 +165,62 @@ export async function clearSummaries(hash: string): Promise<void> {
   await tx.done;
 }
 
-export type { P2MMProject, SummaryRecord };
+// --- Edits cache (M5 edit layer persistence) ---
+
+import type { EditLayer } from './edit-layer';
+
+/** Serialize EditLayer for IndexedDB (Set → array). */
+function serializeEdits(edits: EditLayer): EditRecord {
+  return {
+    graphHash: '',
+    addedNodes: edits.addedNodes,
+    renamed: edits.renamed,
+    deleted: [...edits.deleted],
+    addedEdges: edits.addedEdges,
+    deletedEdges: [...edits.deletedEdges],
+    updatedAt: Date.now(),
+  };
+}
+
+/** Deserialize EditRecord back to EditLayer (array → Set). */
+function deserializeEdits(record: EditRecord): EditLayer {
+  return {
+    addedNodes: record.addedNodes as EditLayer['addedNodes'],
+    renamed: record.renamed,
+    deleted: new Set(record.deleted),
+    addedEdges: record.addedEdges,
+    deletedEdges: new Set(record.deletedEdges),
+  };
+}
+
+export async function getCachedEdits(hash: string): Promise<EditLayer | null> {
+  try {
+    const db = await getDB();
+    const record = await db.get(EDITS, hash);
+    if (!record) return null;
+    return deserializeEdits(record);
+  } catch {
+    return null;
+  }
+}
+
+export async function putCachedEdits(hash: string, edits: EditLayer): Promise<void> {
+  try {
+    const db = await getDB();
+    const record: EditRecord = { ...serializeEdits(edits), graphHash: hash };
+    await db.put(EDITS, record);
+  } catch {
+    /* IndexedDB unavailable — ignore */
+  }
+}
+
+export async function clearCachedEdits(hash: string): Promise<void> {
+  try {
+    const db = await getDB();
+    await db.delete(EDITS, hash);
+  } catch {
+    /* ignore */
+  }
+}
+
+export type { P2MMProject, SummaryRecord, EditRecord };

@@ -118,6 +118,7 @@ interface AppState {
   deleteNode: (nodeId: string) => void;
   deleteEdge: (parentId: string, childId: string) => void;
   clearEdits: () => void;
+  setEdits: (edits: EditLayer) => void;
   undo: () => void;
   redo: () => void;
   canUndo: () => boolean;
@@ -309,6 +310,7 @@ export const useStore = create<AppState>()(
           return { edits: { ...s.edits, deletedEdges, addedEdges } };
         }),
       clearEdits: () => set({ edits: emptyEditLayer() }),
+      setEdits: (newEdits) => set({ edits: newEdits }),
       undo: () => {
         const temporalState = (useStore as unknown as { temporal: { getState: () => { undo: () => void } } }).temporal;
         temporalState?.getState()?.undo();

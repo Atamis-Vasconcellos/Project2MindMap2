@@ -1,19 +1,20 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { parseGraphJson, parseReport } from '@/lib/parser';
 import { useStore } from '@/lib/store';
 import type { GraphDoc } from '@/lib/types';
-import { getCachedSummaries, graphHash } from '@/lib/db';
+import { getCachedSummaries, getCachedEdits, putCachedEdits, graphHash } from '@/lib/db';
 import { DiagnosticPanel } from '@/components/diagnostics/diagnostic-panel';
 import { ImportDropzone } from '@/components/import/import-dropzone';
 import { GitHubImport } from '@/components/import/github-import';
 import { SettingsSheet } from '@/components/settings/settings-sheet';
 import { MindMapCanvas } from '@/components/mindmap/mindmap-canvas';
+import { ShortcutHelpOverlay, useShortcutHelp } from '@/components/mindmap/shortcut-help';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { Brain, Settings, Sparkles, Trash2, Network, FileJson } from 'lucide-react';
+import { Brain, Settings, Sparkles, Trash2, Network, FileJson, Keyboard } from 'lucide-react';
 import { toast } from 'sonner';
 import type { FetchedFile } from '@/lib/github';
 
@@ -48,22 +49,50 @@ export default function Home() {
   const clearGraph = useStore((s) => s.clearGraph);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
   const setSummary = useStore((s) => s.setSummary);
+  const setEdits = useStore((s) => s.setEdits);
+  const edits = useStore((s) => s.edits);
+  const editsRef = useRef(edits);
+  editsRef.current = edits;
   const [loading, setLoading] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'mapa' | 'diag'>('mapa');
+  const shortcutHelp = useShortcutHelp();
 
-  /** Load cached summaries from IndexedDB into the store (if any). */
-  const loadCachedSummaries = useCallback(
+  /** Load cached summaries + edits from IndexedDB into the store (if any). */
+  const loadCachedData = useCallback(
     async (g: NonNullable<typeof graph>) => {
       try {
         const hash = graphHash(g);
-        const cached = await getCachedSummaries(hash);
-        for (const [id, s] of cached) setSummary(id, s);
+        // Load summaries
+        const cachedSummaries = await getCachedSummaries(hash);
+        for (const [id, s] of cachedSummaries) setSummary(id, s);
+        // Load edits (if any)
+        const cachedEdits = await getCachedEdits(hash);
+        if (cachedEdits) {
+          setEdits(cachedEdits);
+        }
       } catch {
         /* IndexedDB unavailable — ignore */
       }
     },
-    [setSummary]
+    [setSummary, setEdits]
   );
+
+  /** Debounced save of edits to IndexedDB. */
+  useEffect(() => {
+    if (!graph) return;
+    const hash = graphHash(graph);
+    const hasEdits =
+      Object.keys(edits.addedNodes).length > 0 ||
+      Object.keys(edits.renamed).length > 0 ||
+      edits.deleted.size > 0 ||
+      edits.addedEdges.length > 0 ||
+      edits.deletedEdges.size > 0;
+    if (!hasEdits) return;
+    const t = setTimeout(() => {
+      putCachedEdits(hash, editsRef.current).catch(() => {});
+    }, 800); // debounce 800ms
+    return () => clearTimeout(t);
+  }, [graph, edits]);
 
   /** Import collected files (graph.json + optional .md). */
   const handleFiles = useCallback(
@@ -117,7 +146,7 @@ export default function Home() {
         }
         setGraph(result, repoName);
         if (result.ok && result.graph) {
-          loadCachedSummaries(result.graph);
+          loadCachedData(result.graph);
           toast.success('Grafo importado', {
             description: `${Object.keys(result.graph?.nodes ?? {}).length} nós · ${docs.length} docs .md`,
           });
@@ -127,7 +156,7 @@ export default function Home() {
         setLoading(null);
       }
     },
-    [setGraph, loadCachedSummaries]
+    [setGraph, loadCachedData]
   );
 
   /** GitHub: after fetching .md, also try to fetch graph.json from graphify-out/. */
@@ -206,14 +235,14 @@ export default function Home() {
         }
         setGraph(result, sampleId);
         if (result.ok && result.graph) {
-          loadCachedSummaries(result.graph);
+          loadCachedData(result.graph);
           setActiveTab('mapa');
         }
       } finally {
         setLoading(null);
       }
     },
-    [setGraph, loadCachedSummaries]
+    [setGraph, loadCachedData]
   );
 
   return (
@@ -232,6 +261,11 @@ export default function Home() {
             </div>
           </div>
           <div className="flex items-center gap-1">
+            {graph && (
+              <Button variant="ghost" size="sm" onClick={() => shortcutHelp.setOpen(true)} title="Atalhos (?)">
+                <Keyboard className="h-4 w-4" />
+              </Button>
+            )}
             <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(true)}>
               <Settings className="h-4 w-4 mr-1" /> Configurações
             </Button>
@@ -247,18 +281,45 @@ export default function Home() {
       <main className="flex-1 container mx-auto px-4 py-6">
         {!graph ? (
           <div className="mx-auto max-w-4xl space-y-6">
-            <Card className="border-primary/20 bg-gradient-to-br from-primary/5 to-transparent">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Sparkles className="h-5 w-5 text-primary" />
-                  Importe a saída do Graphify
-                </CardTitle>
-                <p className="text-sm text-muted-foreground">
-                  Arraste a pasta <code className="text-foreground">graphify-out/</code> (com{' '}
-                  <code className="text-foreground">graph.json</code> +{' '}
-                  <code className="text-foreground">.md</code>) ou escolha uma amostra real.
-                </p>
+            {/* Hero */}
+            <Card className="border-primary/20 bg-gradient-to-br from-primary/5 via-transparent to-transparent overflow-hidden">
+              <CardHeader className="pb-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <CardTitle className="flex items-center gap-2 text-lg">
+                      <Sparkles className="h-5 w-5 text-primary" />
+                      Converta grafos do Graphify em mapas mentais
+                    </CardTitle>
+                    <p className="text-sm text-muted-foreground mt-1.5 max-w-xl">
+                      Importe <code className="text-foreground">graphify-out/</code> e transforme o
+                      grafo de código em um mapa mental editável, com explicações em linguagem leiga
+                      e assistência de IA.
+                    </p>
+                  </div>
+                  <div className="hidden sm:flex flex-col items-end gap-1 shrink-0">
+                    <kbd className="inline-flex h-6 select-none items-center gap-0.5 rounded border bg-muted px-2 font-mono text-[10px] font-medium">
+                      ?
+                    </kbd>
+                    <span className="text-[10px] text-muted-foreground">atalhos</span>
+                  </div>
+                </div>
               </CardHeader>
+              <CardContent className="pt-0">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { icon: '🌳', label: 'Árvore editável', desc: 'BFS + cross-links' },
+                    { icon: '✨', label: 'Resumos leigos', desc: 'IA + cache' },
+                    { icon: '🔍', label: 'RAG sem alucinar', desc: 'documentos + web' },
+                    { icon: '📤', label: 'Export', desc: 'JSON/OPML/SVG/PNG' },
+                  ].map((f, i) => (
+                    <div key={i} className="rounded-lg border bg-card/50 p-2.5 text-center">
+                      <div className="text-lg mb-0.5">{f.icon}</div>
+                      <div className="text-xs font-medium">{f.label}</div>
+                      <div className="text-[10px] text-muted-foreground">{f.desc}</div>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
             </Card>
 
             <ImportDropzone onFiles={handleFiles} loading={loading} />
@@ -278,15 +339,15 @@ export default function Home() {
                     key={s.id}
                     onClick={() => loadSample(s.id)}
                     disabled={!!loading}
-                    className="flex items-center justify-between rounded-lg border p-3 text-left transition-colors hover:bg-accent disabled:opacity-50"
+                    className="group flex items-center justify-between rounded-lg border p-3 text-left transition-all hover:border-primary/40 hover:shadow-sm disabled:opacity-50"
                   >
                     <div className="flex flex-col">
-                      <span className="text-sm font-medium">{s.label}</span>
+                      <span className="text-sm font-medium group-hover:text-primary transition-colors">{s.label}</span>
                       <span className="text-xs text-muted-foreground">
                         {s.nodes} nós {s.hasReport ? '· com GRAPH_REPORT.md' : ''}
                       </span>
                     </div>
-                    <Network className="h-4 w-4 text-muted-foreground" />
+                    <Network className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
                   </button>
                 ))}
               </CardContent>
@@ -329,7 +390,7 @@ export default function Home() {
       <footer className="mt-auto border-t bg-background/80 backdrop-blur">
         <div className="container mx-auto px-4 py-3 text-xs text-muted-foreground flex items-center justify-between">
           <span>
-            Project2MindMap · Etapa 6/6 · M8 export/import (JSON/OPML/SVG/PNG/Mermaid/Markdown)
+            Project2MindMap · Completo (M1-M8) · editor + IA + export/import
           </span>
           {graph && (
             <span className="font-mono flex items-center gap-3">
@@ -349,6 +410,7 @@ export default function Home() {
       </footer>
 
       <SettingsSheet />
+      <ShortcutHelpOverlay open={shortcutHelp.open} onOpenChange={shortcutHelp.setOpen} />
     </div>
   );
 }

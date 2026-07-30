@@ -283,3 +283,45 @@ Task: Etapa 6 (M8 export/import JSON/OPML/SVG/PNG/Mermaid/Markdown) + mandatory 
   * Keyboard shortcut help overlay
 - **Mandatory styling improvements applied**: export dialog with format cards (round-trip badges), preview area with copy/download, image export buttons, import drag-zone with format badges + warning.
 - **Mandatory features added**: full M8 export/import (6 export formats + 2 import formats with round-trip), export/import dialog with tabs, OPML round-trip with custom attributes preserving provenance/community/degree/summaries.
+
+---
+Task ID: 7-polish
+Agent: main (Z.ai Code) — cron review round
+Task: Edit layer persistence + keyboard shortcut help + landing page polish + mandatory improvements
+
+## Current project status
+- ALL 6 ETAPAS COMPLETE (M1-M8). Project2MindMap feature-complete per original spec.
+- QA at start: app stable, no runtime errors, all features working.
+
+## Current goals / completed modifications / verification results
+- **Edit layer persistence to IndexedDB** (medium priority fix):
+  * Added `edits` object store to IndexedDB (db.ts v4, keyPath='graphHash'). EditRecord serializes EditLayer (Set→array for IDB compatibility).
+  * getCachedEdits(hash) / putCachedEdits(hash, edits) / clearCachedEdits(hash) functions.
+  * Store: added `setEdits(edits)` action for loading from cache.
+  * page.tsx: `loadCachedData()` loads both summaries + edits on graph load. Debounced (800ms) useEffect saves edits to IndexedDB whenever they change.
+  * Verification: added node "Nó persistente" via Tab + F2 rename → footer showed "✎ 3 edições" → reloaded page → loaded sample → footer STILL showed "✎ 3 edições" + node "Nó persistente" visible. **Edits persist across reloads.** ✓
+
+- **Keyboard shortcut help overlay** (mandatory feature):
+  * shortcut-help.tsx: Dialog showing all shortcuts in 4 groups (Geral, Navegação, Edição, Menu de contexto). Each shortcut has icon + description + kbd badge.
+  * useShortcutHelp() hook: listens for `?` key (or Shift+/) to toggle overlay.
+  * Header: added Keyboard icon button to open help.
+  * Verification: pressed `?` → dialog opened with all shortcuts (Ctrl+K, Tab, Enter, Delete, F2, Ctrl+Z, Ctrl+Y, etc.). ✓
+
+- **Landing page polish** (mandatory styling):
+  * Hero card: improved with gradient, feature highlights grid (4 cards: Árvore editável, Resumos leigos, RAG sem alucinar, Export), keyboard hint badge.
+  * Sample cards: group-hover effects (border-primary, text-primary, shadow).
+  * Footer: "Completo (M1-M8) · editor + IA + export/import".
+  * Verification: landing renders with all improvements, no errors. ✓
+
+- Lint clean, dev log clean, no runtime errors.
+
+## Unresolved issues / risks / next-phase priorities
+- **LLM/Tavily QA in demo mode**: z-ai-web-dev-sdk X-Token unavailable in sandbox. All AI features tested in DEMO mode. Real paths wired. **Priority: low**.
+- **Edit layer persistence COMPLETE** — previously medium priority, now resolved.
+- **Optional future enhancements** (not in original spec):
+  * Multi-project management (list/load/delete saved projects from IndexedDB)
+  * Collaborative editing (WebSocket sync)
+  * Custom node themes/styling
+  * Drag-and-drop node re-parenting
+- **Mandatory styling improvements applied**: polished hero with feature grid, keyboard hint badge, group-hover effects on sample cards, shortcut help overlay with icon+description+kbd badges.
+- **Mandatory features added**: edit layer persistence (IndexedDB v4), keyboard shortcut help overlay (? key), improved landing page with feature highlights.
