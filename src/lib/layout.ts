@@ -139,10 +139,11 @@ export function buildFlowEdges(
     });
   }
 
-  // Cross-links: styled by provenance
+  // Cross-links: styled by provenance, with relation icon labels
   for (const c of visible.crossLinks) {
     const prov = c.edge.proveniencia;
     const style = provenanceEdgeStyle(prov);
+    const relIcon = relationIcon(c.edge.relacao);
     edges.push({
       id: `cross:${c.from}->${c.to}:${c.edge.relacao}`,
       source: c.from,
@@ -151,9 +152,10 @@ export function buildFlowEdges(
       animated: prov !== 'EXTRACTED',
       style,
       className: 'cross-edge',
-      label: c.edge.relacao,
+      label: relIcon ? `${relIcon} ${c.edge.relacao}` : c.edge.relacao,
       labelStyle: { fontSize: 9, fill: 'hsl(var(--muted-foreground))' },
       labelBgStyle: { fill: 'hsl(var(--popover))' },
+      labelBgPadding: [4, 2],
       data: { kind: 'cross', provenance: prov, relation: c.edge.relacao },
     });
   }
@@ -188,6 +190,30 @@ function worstProvenance(graph: MindGraph, nodeId: string): Provenance | undefin
     if (!worst || rank[e.proveniencia] > rank[worst]) worst = e.proveniencia;
   }
   return worst;
+}
+
+/** Map a relation type to a short emoji/icon for edge labels. */
+function relationIcon(relation: string): string | null {
+  const icons: Record<string, string> = {
+    calls: '📞',
+    contains: '📦',
+    imports: '📥',
+    imports_from: '📥',
+    inherits: '🧬',
+    method: '🔧',
+    uses: '♻️',
+    references: '🔗',
+    defines: '📝',
+    extends: '↗️',
+    implements: '✅',
+    depends_on: '⬇️',
+    cites: '📖',
+    rationale_for: '💡',
+    conceptually_related_to: '🧠',
+    shares_data_with: '🔄',
+    semantically_similar_to: '≈',
+  };
+  return icons[relation] ?? null;
 }
 
 export const LAYOUT_CONSTANTS = { NODE_WIDTH, NODE_HEIGHT };

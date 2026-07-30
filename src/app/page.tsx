@@ -6,6 +6,7 @@ import { useStore } from '@/lib/store';
 import type { GraphDoc } from '@/lib/types';
 import { getCachedSummaries, getCachedEdits, putCachedEdits, graphHash } from '@/lib/db';
 import { DiagnosticPanel } from '@/components/diagnostics/diagnostic-panel';
+import { StatsDashboard } from '@/components/diagnostics/stats-dashboard';
 import { ImportDropzone } from '@/components/import/import-dropzone';
 import { GitHubImport } from '@/components/import/github-import';
 import { SettingsSheet } from '@/components/settings/settings-sheet';
@@ -16,7 +17,7 @@ import { ThemeToggle } from '@/components/mindmap/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { Brain, Settings, Sparkles, Trash2, Network, FileJson, Keyboard, FolderOpen } from 'lucide-react';
+import { Brain, Settings, Sparkles, Trash2, Network, FileJson, Keyboard, FolderOpen, BarChart3 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { FetchedFile } from '@/lib/github';
 
@@ -56,7 +57,7 @@ export default function Home() {
   const editsRef = useRef(edits);
   editsRef.current = edits;
   const [loading, setLoading] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'mapa' | 'diag'>('mapa');
+  const [activeTab, setActiveTab] = useState<'mapa' | 'diag' | 'stats'>('mapa');
   const [projectsOpen, setProjectsOpen] = useState(false);
   const shortcutHelp = useShortcutHelp();
 
@@ -372,11 +373,15 @@ export default function Home() {
           </div>
         ) : (
           <div className="h-[calc(100vh-7rem)]">
-            <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'mapa' | 'diag')}>
+            <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'mapa' | 'diag' | 'stats')}>
               <TabsList className="mb-2">
                 <TabsTrigger value="mapa" className="gap-1.5">
                   <Network className="h-3.5 w-3.5" />
                   Mapa mental
+                </TabsTrigger>
+                <TabsTrigger value="stats" className="gap-1.5">
+                  <BarChart3 className="h-3.5 w-3.5" />
+                  Estatísticas
                 </TabsTrigger>
                 <TabsTrigger value="diag" className="gap-1.5">
                   <FileJson className="h-3.5 w-3.5" />
@@ -387,6 +392,9 @@ export default function Home() {
                 <div className="h-full rounded-lg border">
                   <MindMapCanvas />
                 </div>
+              </TabsContent>
+              <TabsContent value="stats" className="mt-0">
+                <StatsDashboard />
               </TabsContent>
               <TabsContent value="diag" className="mt-0">
                 <DiagnosticPanel />

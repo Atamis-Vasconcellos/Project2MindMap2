@@ -399,3 +399,41 @@ Task: Drag-and-drop re-parenting + full-text search in summaries + styling polis
   * Edge label improvements (relation icons)
 - **Mandatory styling improvements applied**: search result items with summary snippets + "resumo" badges, improved alignment (items-start), snippet highlighting with ellipsis.
 - **Mandatory features added**: drag-and-drop re-parenting (edit mode), full-text search in summaries with snippet display.
+
+---
+Task ID: 10-stats-icons
+Agent: main (Z.ai Code) — cron review round
+Task: Graph statistics dashboard + edge relation icons + styling polish
+
+## Current project status
+- ALL 6 ETAPAS COMPLETE (M1-M8) + edit persistence + shortcut help + dark mode + multi-project + community badges + drag-and-drop + summary search.
+- QA at start: app stable, no runtime errors.
+
+## Current goals / completed modifications / verification results
+- **Graph statistics dashboard** (new feature):
+  * StatsDashboard component (src/components/diagnostics/stats-dashboard.tsx): 4 recharts visualizations + 4 summary stat cards.
+    - Summary: Nós, Arestas, Comunidades, Degree máx (with icons).
+    - Community distribution bar chart (top 10, colored by community).
+    - Proveniance pie chart (donut style, EXTRACTED green / INFERRED amber / AMBIGUOUS rose).
+    - Degree histogram (buckets: 0, 1-2, 3-5, 6-10, 10+).
+    - Relation types horizontal bar chart (top 8).
+  * Added "Estatísticas" tab to the page (between Mapa mental and Diagnóstico).
+  * Verification: clicked Estatísticas tab → 4 charts rendered (12 bars + 2 pie sectors), summary stats correct. ✓
+
+- **Edge relation icons** (styling improvement):
+  * layout.ts: added relationIcon() mapping 17 relation types to emoji icons (calls→📞, contains→📦, imports→📥, inherits→🧬, uses→♻️, etc.).
+  * Cross-link edge labels now show "icon relation" format (e.g., "📦 contains", "📞 calls").
+  * Added labelBgPadding for better readability.
+  * Verification: expanded all communities → 38 edge labels visible, 2 unique types: "📦 contains" + "📞 calls". ✓
+
+- Lint clean, dev log clean, no runtime errors.
+
+## Unresolved issues / risks / next-phase priorities
+- **LLM/Tavily QA in demo mode**: X-Token unavailable. **Priority: low**.
+- **Optional future enhancements**:
+  * Collaborative editing (WebSocket sync)
+  * Custom node themes/styling per community
+  * Node hover preview tooltip (mini summary on hover)
+  * Edge click → edge detail panel
+- **Mandatory styling improvements applied**: statistics dashboard with 4 colored charts (bar/pie/horizontal bar), summary stat cards with icons, edge labels with emoji relation icons + padding.
+- **Mandatory features added**: graph statistics dashboard (community/provenance/degree/relation charts), edge relation icons (17 emoji mappings).
