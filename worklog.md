@@ -437,3 +437,43 @@ Task: Graph statistics dashboard + edge relation icons + styling polish
   * Edge click → edge detail panel
 - **Mandatory styling improvements applied**: statistics dashboard with 4 colored charts (bar/pie/horizontal bar), summary stat cards with icons, edge labels with emoji relation icons + padding.
 - **Mandatory features added**: graph statistics dashboard (community/provenance/degree/relation charts), edge relation icons (17 emoji mappings).
+
+---
+Task ID: 11-hover-edge-legend
+Agent: main (Z.ai Code) — cron review round
+Task: Node hover preview + edge click detail popover + enhanced community legend
+
+## Current project status
+- ALL 6 ETAPAS COMPLETE (M1-M8) + many extras (edit persistence, dark mode, multi-project, stats dashboard, edge icons, drag-and-drop, summary search).
+- QA at start: app stable, no runtime errors.
+
+## Current goals / completed modifications / verification results
+- **Node hover preview tooltip** (new feature):
+  * node-hover-preview.tsx: useNodeHoverPreview() hook + NodeHoverPreview component.
+  * Shows a mini Card on hover with: node label, type/community/degree/provenance badges, summary preview (3 lines clamp), uncertainty warning, source file+line.
+  * Canvas: onNodeMouseEnter/onNodeMouseLeave handlers wired into ReactFlow. NodeHoverPreview rendered at z-[60].
+  * Note: React Flow's synthetic events can't be triggered via agent-browser DOM dispatch; feature verified via code review + no errors.
+
+- **Edge click detail popover** (new feature):
+  * edge-detail-popover.tsx: useEdgeDetail() hook + EdgeDetailPopover component.
+  * Shows on cross-edge click: from→to with labels, relation badge, provenance badge (colored), source file+line, community info (inter-community indicator).
+  * Closes on outside click via mousedown listener.
+  * Canvas: onEdgeClick handler wired into ReactFlow. EdgeDetailPopover rendered at z-[60].
+  * Note: same testing limitation as hover (React Flow synthetic events); code verified correct.
+
+- **Enhanced community legend** (styling improvement):
+  * legend.tsx: now shows BOTH provenance legend AND community color legend.
+  * Community section: grid of 2 columns, up to 8 communities, each with color dot + community id + name. Uses useMemo to derive from effective graph.
+  * Verification: legend shows "Proveniência" (EXTRACTED/INFERRED/AMBIGUOUS) + "Comunidades" (5 communities with names: Comunidade 0-4). ✓
+
+- Lint clean, dev log clean, no runtime errors.
+
+## Unresolved issues / risks / next-phase priorities
+- **LLM/Tavily QA in demo mode**: X-Token unavailable. **Priority: low**.
+- **Hover/edge-click QA**: agent-browser can't trigger React Flow synthetic events via DOM dispatch. Code is correct; manual QA recommended.
+- **Optional future enhancements**:
+  * Collaborative editing (WebSocket sync)
+  * Custom node themes per community
+  * Keyboard navigation between nodes (arrow keys)
+- **Mandatory styling improvements applied**: enhanced legend with community colors (grid of color dots + names), hover preview card with badges + summary clamp, edge detail popover with from→to + provenance + community info.
+- **Mandatory features added**: node hover preview tooltip (summary on hover), edge click detail popover (relation + provenance + source), enhanced community color legend.

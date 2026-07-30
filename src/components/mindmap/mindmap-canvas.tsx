@@ -25,6 +25,8 @@ import { Toolbar } from './toolbar';
 import { ProvenanceLegend } from './legend';
 import { NodeDetailDrawer } from './node-detail-drawer';
 import { useNodeContextMenu, NodeContextMenuUI } from './node-context-menu';
+import { useNodeHoverPreview, NodeHoverPreview } from './node-hover-preview';
+import { useEdgeDetail, EdgeDetailPopover } from './edge-detail-popover';
 import { useTheme } from 'next-themes';
 
 const nodeTypes = { mind: MindNodeView };
@@ -158,6 +160,43 @@ function CanvasInner() {
     [ctxMenu]
   );
 
+  // Hover preview: show mini tooltip with summary on node hover.
+  const hoverPreview = useNodeHoverPreview();
+  const onNodeMouseEnter: NodeMouseHandler = useCallback(
+    (e, node) => {
+      const d = node.data as MindNodeData;
+      if (d.kind !== 'real') return;
+      hoverPreview.show(e.clientX, e.clientY, node.id);
+    },
+    [hoverPreview]
+  );
+  const onNodeMouseLeave: NodeMouseHandler = useCallback(() => {
+    hoverPreview.hide();
+  }, [hoverPreview]);
+
+  // Edge click → edge detail popover.
+  const edgeDetail = useEdgeDetail();
+  const onEdgeClick = useCallback<import('@xyflow/react').EdgeMouseHandler>(
+    (e, edge) => {
+      e.stopPropagation();
+      const data = edge.data as {
+        kind?: string;
+        relation?: string;
+        provenance?: import('@/lib/types').Provenance;
+      } | undefined;
+      if (!data || data.kind !== 'cross') return;
+      // Extract relation from edge id (format: cross:from->to:relation)
+      const relation = data.relation ?? edge.id.split(':').pop() ?? '';
+      edgeDetail.show(e.clientX, e.clientY, {
+        fromId: edge.source,
+        toId: edge.target,
+        relation,
+        provenance: data.provenance ?? 'EXTRACTED',
+      });
+    },
+    [edgeDetail]
+  );
+
   // Drag-and-drop re-parenting (edit mode only): when a node is dropped near
   // another real node, re-parent it. Uses React Flow's getIntersectingNodes.
   const onNodeDragStop: NodeMouseHandler = useCallback(
@@ -261,6 +300,9 @@ function CanvasInner() {
           onNodeClick={onNodeClick}
           onNodeDoubleClick={onNodeDoubleClick}
           onNodeContextMenu={onNodeContextMenu}
+          onNodeMouseEnter={onNodeMouseEnter}
+          onNodeMouseLeave={onNodeMouseLeave}
+          onEdgeClick={onEdgeClick}
           onNodeDragStop={onNodeDragStop}
           nodeTypes={nodeTypes}
           fitView
@@ -285,6 +327,8 @@ function CanvasInner() {
       </div>
       <NodeDetailDrawer />
       <NodeContextMenuUI ctx={ctxMenu} />
+      <NodeHoverPreview hover={hoverPreview.hover} />
+      <EdgeDetailPopover detail={edgeDetail.detail} onClose={edgeDetail.hide} />
     </div>
   );
 }
