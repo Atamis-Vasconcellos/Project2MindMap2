@@ -1,22 +1,33 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { parseGraphJson, parseReport } from '@/lib/parser';
 import { useStore } from '@/lib/store';
 import type { GraphDoc } from '@/lib/types';
 import { DiagnosticPanel } from '@/components/diagnostics/diagnostic-panel';
 import { ImportDropzone } from '@/components/import/import-dropzone';
+import { GitHubImport } from '@/components/import/github-import';
 import { SettingsSheet } from '@/components/settings/settings-sheet';
+import { MindMapCanvas } from '@/components/mindmap/mindmap-canvas';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Brain, Github, FileJson, Settings, Sparkles, Trash2 } from 'lucide-react';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { Brain, Settings, Sparkles, Trash2, Network, FileJson } from 'lucide-react';
+import { toast } from 'sonner';
+import type { FetchedFile } from '@/lib/github';
 
 const SAMPLES = [
   { id: 'build_v0.9.30', label: 'Graphify v0.9.30 (build corpus)', nodes: 22, hasReport: true },
   { id: 'mixed_corpus', label: 'Mixed corpus (legacy, INFERRED)', nodes: 22, hasReport: true },
-  { id: 'httpx', label: 'httpx (144 nodes, INFERRED)', nodes: 144, hasReport: true },
-  { id: 'karpathy', label: 'Karpathy repos (177 nodes)', nodes: 177, hasReport: true },
+  { id: 'httpx', label: 'httpx (144 nós, INFERRED)', nodes: 144, hasReport: true },
+  { id: 'karpathy', label: 'Karpathy repos (177 nós)', nodes: 246, hasReport: true },
 ];
+
+interface CollectedFile {
+  name: string;
+  path: string;
+  content: string;
+}
 
 export default function Home() {
   const graph = useStore((s) => s.graph);
@@ -24,33 +35,117 @@ export default function Home() {
   const setGraph = useStore((s) => s.setGraph);
   const clearGraph = useStore((s) => s.clearGraph);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'mapa' | 'diag'>('mapa');
 
-  const handleFile = useCallback(
-    async (file: File) => {
-      setLoading(file.name);
+  /** Import collected files (graph.json + optional .md). */
+  const handleFiles = useCallback(
+    (files: CollectedFile[]) => {
+      setLoading('arquivos');
       try {
-        const text = await file.text();
-        let raw: unknown;
-        try {
-          raw = JSON.parse(text);
-        } catch {
+        // find graph.json (by name or by being the only .json)
+        const jsonFile =
+          files.find((f) => f.name === 'graph.json') ??
+          files.find((f) => f.path.endsWith('graph.json')) ??
+          files.find((f) => f.name.endsWith('.json'));
+        if (!jsonFile) {
+          toast.error('graph.json não encontrado', {
+            description: 'Selecione a pasta graphify-out/ ou o arquivo graph.json.',
+          });
           setGraph({
             ok: false,
-            error: `Arquivo "${file.name}" não é JSON válido.`,
+            error: 'graph.json não encontrado entre os arquivos enviados.',
             warnings: [],
             stats: emptyStats(),
           });
           return;
         }
-        const repoName = file.name.replace(/\.json$/i, '');
-        setGraph(parseGraphJson(raw, repoName), repoName);
+        let raw: unknown;
+        try {
+          raw = JSON.parse(jsonFile.content);
+        } catch {
+          setGraph({
+            ok: false,
+            error: `"${jsonFile.name}" não é JSON válido.`,
+            warnings: [],
+            stats: emptyStats(),
+          });
+          return;
+        }
+        // collect .md docs
+        const docs: GraphDoc[] = files
+          .filter((f) => f.name.endsWith('.md'))
+          .map((f) => ({ filename: f.name, path: f.path, content: f.content }));
+
+        // derive repo name from folder path if available
+        const repoName = inferRepoName(jsonFile.path) ?? jsonFile.name.replace(/\.json$/i, '');
+
+        const result = parseGraphJson(raw, repoName);
+        if (result.ok && result.graph) {
+          if (docs.length > 0) {
+            result.graph.docs = docs;
+            const report = docs.find((d) => d.filename === 'GRAPH_REPORT.md');
+            if (report) result.graph.report = parseReport(report.content);
+          }
+        }
+        setGraph(result, repoName);
+        if (result.ok) {
+          toast.success('Grafo importado', {
+            description: `${Object.keys(result.graph?.nodes ?? {}).length} nós · ${docs.length} docs .md`,
+          });
+          setActiveTab('mapa');
+        }
       } finally {
         setLoading(null);
       }
     },
     [setGraph]
+  );
+
+  /** GitHub: after fetching .md, also try to fetch graph.json from graphify-out/. */
+  const handleGithubFiles = useCallback(
+    (files: FetchedFile[], repoName: string) => {
+      (async () => {
+        setLoading('GitHub');
+        try {
+          const settings = useStore.getState().settings;
+          const headers: Record<string, string> = {};
+          if (settings.githubPat) headers.Authorization = `Bearer ${settings.githubPat}`;
+          // Try raw graph.json from graphify-out/ on common branches.
+          const tryUrls = [
+            `https://raw.githubusercontent.com/${repoName}/main/graphify-out/graph.json`,
+            `https://raw.githubusercontent.com/${repoName}/master/graphify-out/graph.json`,
+          ];
+          let graphJson: string | null = null;
+          for (const u of tryUrls) {
+            try {
+              const r = await fetch(u, { headers });
+              if (r.ok) {
+                graphJson = await r.text();
+                break;
+              }
+            } catch {
+              /* try next */
+            }
+          }
+          if (!graphJson) {
+            toast.warning('graph.json não encontrado no repo', {
+              description:
+                'Baixei os .md, mas graphify-out/graph.json não existe. Importe o graph.json manualmente.',
+            });
+            return;
+          }
+          const collected: CollectedFile[] = [
+            { name: 'graph.json', path: 'graphify-out/graph.json', content: graphJson },
+            ...files.map((f) => ({ name: f.filename, path: f.path, content: f.content })),
+          ];
+          handleFiles(collected);
+        } finally {
+          setLoading(null);
+        }
+      })();
+    },
+    [handleFiles]
   );
 
   const loadSample = useCallback(
@@ -60,23 +155,29 @@ export default function Home() {
         const res = await fetch(`/samples/${sampleId}.json`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const raw = await res.json();
-        // also try to load the matching report
         const docs: GraphDoc[] = [];
         try {
           const repRes = await fetch(`/samples/${sampleId}_report.md`);
           if (repRes.ok) {
             const repText = await repRes.text();
-            docs.push({ filename: 'GRAPH_REPORT.md', path: 'graphify-out/GRAPH_REPORT.md', content: repText });
+            docs.push({
+              filename: 'GRAPH_REPORT.md',
+              path: 'graphify-out/GRAPH_REPORT.md',
+              content: repText,
+            });
           }
         } catch {
-          /* report optional */
+          /* optional */
         }
         const result = parseGraphJson(raw, sampleId);
         if (result.ok && result.graph) {
-          if (docs.length > 0) result.graph.docs = docs;
-          if (docs[0]) result.graph.report = parseReport(docs[0].content);
+          if (docs.length > 0) {
+            result.graph.docs = docs;
+            result.graph.report = parseReport(docs[0].content);
+          }
         }
         setGraph(result, sampleId);
+        if (result.ok) setActiveTab('mapa');
       } finally {
         setLoading(null);
       }
@@ -86,7 +187,6 @@ export default function Home() {
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
-      {/* Header */}
       <header className="sticky top-0 z-30 border-b bg-background/80 backdrop-blur">
         <div className="container mx-auto flex h-14 items-center justify-between px-4">
           <div className="flex items-center gap-2">
@@ -113,11 +213,9 @@ export default function Home() {
         </div>
       </header>
 
-      {/* Main */}
       <main className="flex-1 container mx-auto px-4 py-6">
         {!graph ? (
           <div className="mx-auto max-w-4xl space-y-6">
-            {/* Hero */}
             <Card className="border-primary/20 bg-gradient-to-br from-primary/5 to-transparent">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -125,19 +223,19 @@ export default function Home() {
                   Importe a saída do Graphify
                 </CardTitle>
                 <p className="text-sm text-muted-foreground">
-                  Arraste o <code className="text-foreground">graph.json</code> (de{' '}
-                  <code className="text-foreground">graphify-out/</code>) ou escolha uma amostra
-                  real para validar o parser.
+                  Arraste a pasta <code className="text-foreground">graphify-out/</code> (com{' '}
+                  <code className="text-foreground">graph.json</code> +{' '}
+                  <code className="text-foreground">.md</code>) ou escolha uma amostra real.
                 </p>
               </CardHeader>
             </Card>
 
-            {/* Dropzone */}
-            <ImportDropzone onFile={handleFile} loading={loading} />
+            <ImportDropzone onFiles={handleFiles} loading={loading} />
 
-            {/* Samples */}
+            <GitHubImport onImported={handleGithubFiles} />
+
             <Card>
-              <CardHeader>
+              <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
                   <FileJson className="h-4 w-4" />
                   Amostras reais (graph.json gerado pelo Graphify)
@@ -157,28 +255,12 @@ export default function Home() {
                         {s.nodes} nós {s.hasReport ? '· com GRAPH_REPORT.md' : ''}
                       </span>
                     </div>
-                    <Github className="h-4 w-4 text-muted-foreground" />
+                    <Network className="h-4 w-4 text-muted-foreground" />
                   </button>
                 ))}
               </CardContent>
             </Card>
 
-            {/* About */}
-            <Card className="bg-muted/30">
-              <CardContent className="pt-4 text-xs text-muted-foreground space-y-1">
-                <p>
-                  <strong>Etapa 1 (M2):</strong> parser defensivo lê o graph.json real do Graphify e o
-                  modelo interno preserva comunidades, degree e proveniência.
-                </p>
-                <p>
-                  Schema travado em ETAPA 0: top-level NetworkX <code>node_link_data</code>, arestas em{' '}
-                  <code>links</code>, proveniência em <code>confidence</code> (EXTRACTED|INFERRED|AMBIGUOUS),
-                  degree não vem no JSON (computado).
-                </p>
-              </CardContent>
-            </Card>
-
-            {/* Error */}
             {lastParse && !lastParse.ok && (
               <Card className="border-destructive">
                 <CardContent className="pt-4 text-sm text-destructive">
@@ -188,38 +270,58 @@ export default function Home() {
             )}
           </div>
         ) : (
-          <DiagnosticPanel />
+          <div className="h-[calc(100vh-7rem)]">
+            <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'mapa' | 'diag')}>
+              <TabsList className="mb-2">
+                <TabsTrigger value="mapa" className="gap-1.5">
+                  <Network className="h-3.5 w-3.5" />
+                  Mapa mental
+                </TabsTrigger>
+                <TabsTrigger value="diag" className="gap-1.5">
+                  <FileJson className="h-3.5 w-3.5" />
+                  Diagnóstico
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="mapa" className="h-[calc(100vh-10rem)] mt-0">
+                <div className="h-full rounded-lg border">
+                  <MindMapCanvas />
+                </div>
+              </TabsContent>
+              <TabsContent value="diag" className="mt-0">
+                <DiagnosticPanel />
+              </TabsContent>
+            </Tabs>
+          </div>
         )}
       </main>
 
-      {/* Footer (sticky) */}
       <footer className="mt-auto border-t bg-background/80 backdrop-blur">
         <div className="container mx-auto px-4 py-3 text-xs text-muted-foreground flex items-center justify-between">
           <span>
-            Project2MindMap · Etapa 1/6 · M2 parser validado contra graph.json reais do Graphify v0.9.30
+            Project2MindMap · Etapa 2/6 · M1 import + M3 motor de árvore (BFS/cross-links/divulgação
+            progressiva)
           </span>
           {graph && (
             <span className="font-mono">
-              {Object.keys(graph.nodes).length} nós · {graph.edges.length} arestas
+              {Object.keys(graph.nodes).length} nós · {graph.edges.length} arestas ·{' '}
+              {graph.edges.filter((e) => e.proveniencia === 'INFERRED').length} INFERRED
             </span>
           )}
         </div>
       </footer>
 
       <SettingsSheet />
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".json,application/json"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) handleFile(f);
-          e.target.value = '';
-        }}
-      />
     </div>
   );
+}
+
+function inferRepoName(path: string): string | null {
+  // graphify-out/graph.json → "graphify-out"
+  const segs = path.split('/').filter(Boolean);
+  if (segs.length >= 2 && segs[segs.length - 1] === 'graph.json') {
+    return segs[segs.length - 2];
+  }
+  return null;
 }
 
 function emptyStats() {

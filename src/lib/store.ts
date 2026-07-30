@@ -83,6 +83,10 @@ interface AppState {
   setLayoutDirection: (d: LayoutDirection) => void;
   setCustomRoot: (id: string | null) => void;
   toggleCollapse: (id: string) => void;
+  /** Expand a "… +N" node by removing its parent from collapsed. */
+  expandMore: (parentId: string) => void;
+  /** Re-root the tree at a given node (switches to BFS mode). */
+  reroot: (id: string) => void;
   setTopK: (k: number) => void;
   setSettings: (patch: Partial<Settings>) => void;
   setSettingsOpen: (open: boolean) => void;
@@ -105,25 +109,50 @@ export const useStore = create<AppState>()(
       settingsOpen: false,
 
       setGraph: (result, repoName) =>
-        set((s) => {
+        set(() => {
           if (!result.ok || !result.graph) return { lastParse: result };
           const graph = result.graph;
           if (repoName) graph.meta.repoName = repoName;
+          // Progressive disclosure: start with all communities collapsed.
+          const collapsed = new Set<string>();
+          const communities = new Set<number>();
+          for (const n of Object.values(graph.nodes)) {
+            if (n.community >= 0) communities.add(n.community);
+          }
+          for (const cid of communities) collapsed.add(`__comm:${cid}__`);
           return {
             graph,
             lastParse: result,
-            collapsed: new Set<string>(),
+            collapsed,
             customRootId: null,
+            hierarchyMode: 'communities' as HierarchyMode,
+            rootMode: 'synthetic' as RootMode,
+            layoutDirection: 'LR' as LayoutDirection,
           };
         }),
 
       clearGraph: () =>
         set({ graph: null, lastParse: null, collapsed: new Set<string>(), customRootId: null }),
 
-      setHierarchyMode: (m) => set({ hierarchyMode: m }),
+      setHierarchyMode: (m) =>
+        set((s) => {
+          // When switching modes, reinitialize collapsed for the new mode's
+          // collapsible nodes (communities in communities-mode, dirs in modules-mode).
+          if (!s.graph) return { hierarchyMode: m };
+          const collapsed = new Set<string>();
+          if (m === 'communities') {
+            const communities = new Set<number>();
+            for (const n of Object.values(s.graph.nodes)) {
+              if (n.community >= 0) communities.add(n.community);
+            }
+            for (const cid of communities) collapsed.add(`__comm:${cid}__`);
+          }
+          // modules & bfs: start expanded (dirs are discovered lazily)
+          return { hierarchyMode: m, collapsed, customRootId: null };
+        }),
       setRootMode: (m) => set({ rootMode: m }),
       setLayoutDirection: (d) => set({ layoutDirection: d }),
-      setCustomRoot: (id) => set({ customRootId: id }),
+      setCustomRoot: (id) => set({ customRootId: id, hierarchyMode: 'bfs' }),
       toggleCollapse: (id) =>
         set((s) => {
           const next = new Set(s.collapsed);
@@ -131,6 +160,16 @@ export const useStore = create<AppState>()(
           else next.add(id);
           return { collapsed: next };
         }),
+      /** Expand a "… +N" node: removes its parent from collapsed. */
+      expandMore: (parentId: string) =>
+        set((s) => {
+          const next = new Set(s.collapsed);
+          next.delete(parentId);
+          return { collapsed: next };
+        }),
+      /** Re-root: make a node the root (switches to BFS mode). */
+      reroot: (id: string) =>
+        set({ customRootId: id, hierarchyMode: 'bfs', collapsed: new Set<string>() }),
       setTopK: (k) => set({ topK: Math.max(1, Math.min(50, k)) }),
 
       setSettings: (patch) =>

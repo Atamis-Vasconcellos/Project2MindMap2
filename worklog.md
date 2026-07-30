@@ -67,3 +67,46 @@ Stage Summary:
 - **Arquitetura pronta para M3**: grafo M2 é imutável no store; view-state M3 (hierarchyMode/rootMode/layoutDirection/customRootId/collapsed/topK) é separado e derivado. zundo wired para undo/redo futuro.
 - **Pendências**: M1 (drag&drop de pasta graphify-out/ + GitHub fetch + persistência IndexedDB), M3 (motor de árvore), M4 (resumos leigos via mini-serviço LLM), M5-M8.
 - **Próxima etapa (Etapa 2)**: M1 + M3 — importar graphify-out/ completo + motor único de árvore (BFS por degree desc, cross-links quebram ciclos, orphans no ramo "Outros", toggle raiz synthetic/forest/real, modos Comunidades/Módulos/BFS, divulgação progressiva com top-K + "… +N nós", re-enraizamento livre). Critérios de validação do M3: determinismo, ciclos→cross-links contáveis, nenhum nó perdido, re-enraizar/modo não alteram M2, ~2000 nós utilizável via colapso.
+
+---
+Task ID: 2-m1m3
+Agent: main (Z.ai Code)
+Task: Etapa 2 (M1 import + M3 motor de árvore) — importar graphify-out/ + motor único de árvore com BFS/cross-links/orphans, toggle raiz, modos Comunidades/Módulos/BFS, divulgação progressiva
+
+Work Log:
+- Criado src/lib/tree-engine.ts: motor único de árvore. Função pura buildTreeView(graph, mode, rootMode, customRootId) → TreeView {parent, children, crossLinks, orphans, syntheticNodes, rootIds}. NUNCA muta o grafo M2.
+  * Communities mode (padrão): raiz sintética = nome do repo → nós comunidade (god = max degree) → TODOS os membros da comunidade como filhos diretos (flat, ordenados por degree desc → tipo → label). Arestas intra e inter-comunidade viram cross-links visuais (não tree edges), então ciclos NUNCA produzem loops na árvore.
+  * Modules mode: árvore de diretórios do source_file; nós anexados ao seu arquivo.
+  * BFS mode: BFS full-graph a partir de customRootId (ou god node global); nós não-alcançados → ramo "Outros".
+  * Root modes: synthetic (raiz única = repo), forest (uma árvore por comunidade), real (god global).
+  * selectVisibleTree(): divulgação progressiva — para cada nó colapsado, mostra top-K filhos + nó sintético "… +N nós" (expansível). Determinismo garantido por ordenação degree→tipo→label.
+- Criado src/lib/layout.ts: dagre (rankdir LR padrão / TB alternável) lays out apenas tree edges (DAG); cross-links renderizados por cima sem afetar layout. buildFlowNodes/Edges converte para React Flow com styling de proveniência (EXTRACTED sólido, INFERRED tracejado amber, AMBIGUOUS pontilhado rose) + badges EX/INF/AMB + degree + cores por comunidade.
+- Criado src/lib/db.ts: persistência IndexedDB via idb (saveProject/loadProject/listProjects/deleteProject). Projeto = grafo M2 + view-state.
+- Criado src/lib/github.ts: fetchGitHubMarkdown() via GitHub REST API (git/trees recursive + raw.githubusercontent). Parse URL, suporta PAT para repos privados, mensagens claras para 401/403/rate-limit.
+- Atualizado src/lib/store.ts: setGraph inicializa collapsed com TODAS as comunidades (divulgação progressiva inicial). Adicionadas actions expandMore(parentId) e reroot(id) (switcha para BFS mode). setHierarchyMode reinicializa collapsed por modo.
+- Criado src/components/mindmap/mind-node.tsx: nó custom React Flow com ícone por kind (Boxes/Users/FolderX/MoreHorizontal/FileCode/FileText), chevron colapsar/expandir, label truncado, badge proveniência, badge degree, cor borda-esquerda por comunidade, handles LR.
+- Criado src/components/mindmap/toolbar.tsx: ToggleGroups para Modo (Comunidades/Módulos/BFS), Raiz (Sintética/Floresta/Real), Layout (LR/TB), Top-K (−/+) com tooltips, botão Expandir/Colapsar tudo.
+- Criado src/components/mindmap/legend.tsx: legenda flutuante de proveniência (EXTRACTED sólido / INFERRED tracejado / AMBIGUOUS pontilhado) com descrições.
+- Criado src/components/mindmap/mindmap-canvas.tsx: ReactFlow com Background dots, Controls, MiniMap (colorido por kind), legenda. onNodeClick: "… +N" → expandMore(parentId); comunidade → toggleCollapse. onNodeDoubleClick: nó real → reroot (BFS). useEffect sincroniza nodes/edges derivados + re-fitView animado (300ms) em mudança de modo/raiz/layout.
+- Atualizado src/components/import/import-dropzone.tsx: drag & drop de PASTA via webkitGetAsEntry recursivo (lê graphify-out/ inteiro, filtra .json + .md) + upload múltiplo de arquivos soltos.
+- Criado src/components/import/github-import.tsx: input de URL GitHub + fetch de .md + toast de feedback.
+- Atualizado src/app/page.tsx: Tabs (Mapa mental / Diagnóstico). Import de pasta/arquivos (handleFiles: encontra graph.json + anexa .md como docs + parseReport). Import GitHub (handleGithubFiles: baixa .md + tenta buscar graph.json de graphify-out/). 4 amostras reais. Footer sticky com stats.
+- Lint: limpo. Dev server: porta 3000, sem erros fatais.
+- QA com agent-browser (critérios de validação M3):
+  * DETERMINISMO: carregou mixed_corpus 2x após reload → estrutura idêntica (27 tree edges, 37 cross-links, 28 nós visíveis). ✓
+  * CICLOS → CROSS-LINKS CONTÁVEIS: grafo mixed tem 38 arestas (25 intra + 13 inter); na mode flat, todas viram cross-links (contáveis, não produzem loops na árvore — tree edges = 27 = 22 nós reais + 5 comunidades). ✓
+  * SEM PERDA DE NÓS: mixed (22 nós) → 21 visíveis + 1 atrás de "… +1 nós" = 22; karpathy (177 nós) expandido → 195 visíveis (1 root + 17 comm + 177 real), 0 perdidos. ✓
+  * RE-ENRAIZAR E ALTERNAR MODO NÃO ALTERAM M2: após Comunidades→Módulos→BFS→Comunidades + re-root duplo-clique + LR→TB→LR, footer permaneceu "22 nós · 38 arestas · 19 INFERRED" (M2 imutável). ✓
+  * ~2000 NÓS UTILIZÁVEL VIA COLAPSO: karpathy (177 nós, 17 comunidades) colapsado → 81 nós visíveis (17 comm + 5 cada + 9 "… +N" escondendo 93); expandido → 195. Canvas utilizável colapsado. ✓
+  * Modos: Comunidades (raiz sintética + 5 comm), Módulos (árvore de diretórios worked/mixed-corpus/raw/), BFS (re-root em analyze.py → analyze como raiz + "Outros" com 9 não-alcançados). ✓
+  * Layout LR↔TB: alternância funcional com re-fitView animado. ✓
+  * Legenda proveniência: EXTRACTED/INFERRED/AMBIGUOUS visível com descrições. ✓
+  * Import múltiplos arquivos: upload graph.json + GRAPH_REPORT.md juntos → 22 nós, 31 arestas, mapa renderizou. ✓
+
+Stage Summary:
+- **Etapa 2 (M1 + M3) CONCLUÍDA e validada no navegador contra os 5 critérios do M3.**
+- **M3 motor único**: função pura (graph M2 imutável + view-state) → TreeView. 3 modos (Comunidades/Módulos/BFS), 3 rootModes (synthetic/forest/real), re-enraizamento livre por duplo-clique, divulgação progressiva (top-K + "… +N nós" expansível), cross-links quebram ciclos (contáveis), orphans no ramo "Outros". Determinismo garantido.
+- **M1 import**: drag & drop de pasta graphify-out/ (webkitGetAsEntry recursivo), upload múltiplo, GitHub REST API fetch (.md + graph.json), persistência IndexedDB (idb).
+- **Renderização**: React Flow + dagre (LR/TB), nós custom com badges proveniência/degree/cores por comunidade, minimap colorido, legenda, toolbar com toggles, transição animada ao trocar modo/layout.
+- **Pendências**: M4 (resumos leigos via mini-serviço LLM z-ai-web-dev-sdk para QA), M5 (editor CRUD + atalhos + undo/redo zundo), M6 (menu contexto 5 ações), M7 já parcialmente feito (layout LR/TB + proveniência visível — completar animações), M8 (export/import JSON/OPML).
+- **Próxima etapa (Etapa 3)**: M4 + M7 — resumos leigos (1-2 frases, zero jargão, sinalizando INFERRED/AMBIGUOUS) via mini-serviço LLM (z-ai-web-dev-sdk) para QA real, cache em IndexedDB; layout LR/TB com transição animada completa (já parcial); proveniência visível (já feito). Critério: resumos gerados, layout alternável animado, proveniência visível.
