@@ -153,3 +153,44 @@ Task: Etapa 3 (M4 resumos leigos + M7 proveniência) + mandatory styling/feature
 - **Then: Etapa 6 (M8)** — export/import JSON/OPML/SVG/PNG/Mermaid/Markdown.
 - **Mandatory styling improvements applied**: polished node detail drawer, search overlay with keyboard nav, summary sparkle indicators, batch dialog with progress, footer stats. More styling polish can continue in next rounds.
 - **Mandatory features added**: node detail drawer, search overlay (Ctrl+K), batch summaries with cache, glossary tooltips, summary indicators on nodes.
+
+---
+Task ID: 4-m5
+Agent: main (Z.ai Code) — cron review round
+Task: Etapa 4 (M5 editor CRUD + atalhos + undo/redo) + mandatory styling/feature improvements
+
+## Current project status
+- Etapa 1 (M2 parser) DONE + validated.
+- Etapa 2 (M1+M3 tree engine) DONE + validated against 5 M3 criteria.
+- Etapa 3 (M4 summaries + M7 provenance) DONE + validated (DEMO mode; LLM path wired).
+- QA at start of this round: app stable, no runtime errors, landing + sample load + map render working.
+
+## Current goals / completed modifications / verification results
+- Built M5 edit layer (src/lib/edit-layer.ts): overlay on immutable M2 graph. EditLayer tracks addedNodes, renamed, deleted (Set), addedEdges (tree edges), deletedEdges (Set). applyEdits(graph, edits) → effective graph (does NOT mutate M2). User node ids prefixed `user:`. Degree recomputed on apply.
+- Store additions (src/lib/store.ts): edits + editMode state; actions setEditMode, addChildNode, addSiblingNode, renameNode, deleteNode, deleteEdge, clearEdits, undo, redo, canUndo, canRedo. Separated selectedNodeId (for shortcuts/highlight) from drawerNodeId (for detail drawer) — in edit mode, click selects without opening drawer; in view mode, click opens drawer. openDrawer action sets both. zundo partialize updated to track `edits` for undo/redo.
+- Canvas (mindmap-canvas.tsx): uses effective graph (M2 + edits) via applyEdits. onNodeClick: edit mode → setSelectedNode; view mode → openDrawer. onNodeDoubleClick: edit mode → handled by node (inline edit); view mode → reroot. Keyboard shortcuts (useEffect): Ctrl+Z/Y undo/redo (work without selection); Tab=add child, Enter=add sibling, Delete/Backspace=remove, F2=rename (require selection). All shortcuts only active in edit mode.
+- Mind node (mind-node.tsx): inline editing via double-click or F2 — input appears, Enter commits, Escape cancels. Edit-mode pencil hint on hover. User nodes get ring-1 ring-primary/30 bg-primary/5 styling. isUserNode flag passed from layout.
+- Layout (layout.ts): buildFlowNodes passes isUserNode to node data.
+- Toolbar (toolbar.tsx): Editar toggle button (shows edit count badge when edits exist); Undo2/Redo2 icon buttons + "Limpar edições" (only in edit mode); floating action bar (bottom-right) with Filho/Irmão/Remover buttons when a real node is selected in edit mode.
+- Node detail drawer + search overlay: use openDrawer instead of setSelectedNode.
+- Footer: "Etapa 4/6 · M5 editor CRUD + atalhos + undo/redo" + ✎ N edições count (amber).
+- Verification (agent-browser):
+  * Edit mode toggle: "Editar" → "Editando N" with edit count badge. ✓
+  * Click real node in edit mode → selects (no drawer); floating action bar appears (Filho/Irmão/Remover). ✓
+  * Tab = add child: 28→30 nodes, "Novo nó" appears with EX1 badge. ✓
+  * Enter = add sibling: 30→31 nodes, second user node. ✓
+  * F2 = rename: inline input appears, type + Enter commits, label updates. ✓
+  * Delete = remove node: node disappears, total decreases. ✓
+  * Ctrl+Z = undo: reverts last action (verified: rename reverted, delete reverted). ✓
+  * Ctrl+Y = redo: restores undone action. ✓
+  * Undo/Redo buttons in toolbar work. ✓
+  * M2 immutability: footer stays "22 nós · 38 arestas · 19 INFERRED" throughout all edits. ✓
+  * Lint clean, dev log clean, no runtime errors.
+
+## Unresolved issues / risks / next-phase priorities
+- **Edit layer not persisted**: edits are in-memory (zundo tracked) but not saved to IndexedDB. On reload, edits are lost. **Priority: medium** — add persistence in next round (serialize EditLayer to IndexedDB alongside project).
+- **Edge editing**: currently only node CRUD (add/rename/delete). Adding/deleting cross-edges between existing nodes is not yet in the UI (deleteEdge action exists but no UI trigger). **Priority: low** — can add via context menu in M6.
+- **Next: Etapa 5 (M6)** — context menu 5 actions: (1) Mais detalhes — documentos (RAG FlexSearch over graph.json + .md + GRAPH_REPORT.md, no hallucination), (2) Mais detalhes — internet (Tavily + LLM synthesis), (3) Expandir nó (LLM proposes sub-nodes, user approves), (4) Ver no código (show file+line), (5) Proveniência (list connections with EXTRACTED/INFERRED/AMBIGUOUS tags).
+- **Then: Etapa 6 (M8)** — export/import JSON/OPML/SVG/PNG/Mermaid/Markdown round-trip.
+- **Mandatory styling improvements applied**: edit mode indicators (ring on user nodes, pencil hint), floating action bar, edit count badge in toolbar + footer, inline rename input. More styling polish can continue.
+- **Mandatory features added**: full M5 editor (CRUD + atalhos + undo/redo), edit layer overlay preserving M2 immutability, floating action bar, inline node rename.

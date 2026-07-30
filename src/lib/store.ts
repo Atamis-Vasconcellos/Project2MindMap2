@@ -12,6 +12,7 @@
 import { create } from 'zustand';
 import { temporal } from 'zundo';
 import type { MindGraph, ParseResult } from './types';
+import { emptyEditLayer, nextUserId, applyEdits, type EditLayer } from './edit-layer';
 
 /** App-wide settings (persisted to localStorage). */
 export interface Settings {
@@ -74,8 +75,15 @@ interface AppState {
   // --- M4 summaries (layperson explanations cache) ---
   summaries: Map<string, import('./summaries').NodeSummary>;
   summaryProgress: { done: number; total: number; running: boolean } | null;
-  /** Currently selected node id (for detail drawer). */
+  /** Currently selected node id (for shortcuts + canvas highlight). */
   selectedNodeId: string | null;
+  /** Node id whose detail drawer is open (null = closed). */
+  drawerNodeId: string | null;
+
+  // --- M5 edit layer (overlay on M2; undo/redo tracked by zundo) ---
+  edits: EditLayer;
+  /** Whether edit mode is active (enables CRUD + shortcuts). */
+  editMode: boolean;
 
   // --- settings ---
   settings: Settings;
@@ -100,6 +108,21 @@ interface AppState {
   setSummaryProgress: (p: { done: number; total: number; running: boolean } | null) => void;
   clearSummaries: () => void;
   setSelectedNode: (id: string | null) => void;
+  openDrawer: (id: string | null) => void;
+
+  // --- M5 edit actions ---
+  setEditMode: (on: boolean) => void;
+  addChildNode: (parentId: string, label: string) => string;
+  addSiblingNode: (siblingId: string, label: string) => string | null;
+  renameNode: (nodeId: string, newLabel: string) => void;
+  deleteNode: (nodeId: string) => void;
+  deleteEdge: (parentId: string, childId: string) => void;
+  clearEdits: () => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: () => boolean;
+  canRedo: () => boolean;
+
   setSettings: (patch: Partial<Settings>) => void;
   setSettingsOpen: (open: boolean) => void;
 }
@@ -121,6 +144,11 @@ export const useStore = create<AppState>()(
       summaries: new Map<string, import('./summaries').NodeSummary>(),
       summaryProgress: null,
       selectedNodeId: null,
+      drawerNodeId: null,
+
+      // M5 edit layer
+      edits: emptyEditLayer(),
+      editMode: false,
 
       settings: loadSettings(),
       settingsOpen: false,
@@ -210,6 +238,95 @@ export const useStore = create<AppState>()(
       setSummaryProgress: (p) => set({ summaryProgress: p }),
       clearSummaries: () => set({ summaries: new Map(), summaryProgress: null }),
       setSelectedNode: (id) => set({ selectedNodeId: id }),
+      openDrawer: (id) => set({ drawerNodeId: id, selectedNodeId: id }),
+
+      // --- M5 edit actions ---
+      setEditMode: (on) => set({ editMode: on }),
+      addChildNode: (parentId, label) => {
+        const id = nextUserId();
+        const newNode: import('./types').MindNode = {
+          id,
+          label: label || 'Novo nó',
+          tipo: 'concept',
+          fonte: { arquivo: '', linha: '' },
+          community: -1,
+          degree: 0,
+          extras: { origin: 'user' },
+        };
+        set((s) => ({
+          edits: {
+            ...s.edits,
+            addedNodes: { ...s.edits.addedNodes, [id]: newNode },
+            addedEdges: [...s.edits.addedEdges, { parentId, childId: id }],
+          },
+        }));
+        return id;
+      },
+      addSiblingNode: (siblingId, label) => {
+        // Find sibling's parent from the effective tree.
+        const s = useStore.getState();
+        if (!s.graph) return null;
+        const effective = applyEdits(s.graph, s.edits);
+        // Find parent: scan addedEdges + M2 edges for siblingId as child.
+        let parentId: string | null = null;
+        for (const e of s.edits.addedEdges) {
+          if (e.childId === siblingId) {
+            parentId = e.parentId;
+            break;
+          }
+        }
+        if (!parentId) {
+          // Check M2 graph edges (contains relation → parent is source).
+          for (const e of effective.edges) {
+            if (e.to === siblingId && e.relacao === 'contains') {
+              parentId = e.from;
+              break;
+            }
+          }
+        }
+        if (!parentId) return null;
+        return s.addChildNode(parentId, label);
+      },
+      renameNode: (nodeId, newLabel) =>
+        set((s) => ({
+          edits: { ...s.edits, renamed: { ...s.edits.renamed, [nodeId]: newLabel } },
+        })),
+      deleteNode: (nodeId) =>
+        set((s) => {
+          const deleted = new Set(s.edits.deleted);
+          deleted.add(nodeId);
+          return { edits: { ...s.edits, deleted } };
+        }),
+      deleteEdge: (parentId, childId) =>
+        set((s) => {
+          const key = [parentId, childId].sort().join('→');
+          const deletedEdges = new Set(s.edits.deletedEdges);
+          deletedEdges.add(key);
+          // Also remove from addedEdges if it was a user edge.
+          const addedEdges = s.edits.addedEdges.filter(
+            (e) => !(e.parentId === parentId && e.childId === childId)
+          );
+          return { edits: { ...s.edits, deletedEdges, addedEdges } };
+        }),
+      clearEdits: () => set({ edits: emptyEditLayer() }),
+      undo: () => {
+        const temporalState = (useStore as unknown as { temporal: { getState: () => { undo: () => void } } }).temporal;
+        temporalState?.getState()?.undo();
+      },
+      redo: () => {
+        const temporalState = (useStore as unknown as { temporal: { getState: () => { redo: () => void } } }).temporal;
+        temporalState?.getState()?.redo();
+      },
+      canUndo: () => {
+        const temporalState = (useStore as unknown as { temporal: { getState: () => { pastStates: unknown[]; futureStates: unknown[] } } }).temporal;
+        const ts = temporalState?.getState?.();
+        return ts ? ts.pastStates.length > 0 : false;
+      },
+      canRedo: () => {
+        const temporalState = (useStore as unknown as { temporal: { getState: () => { pastStates: unknown[]; futureStates: unknown[] } } }).temporal;
+        const ts = temporalState?.getState?.();
+        return ts ? ts.futureStates.length > 0 : false;
+      },
 
       setSettings: (patch) =>
         set((s) => {
@@ -220,7 +337,7 @@ export const useStore = create<AppState>()(
       setSettingsOpen: (open) => set({ settingsOpen: open }),
     }),
     {
-      // Only track graph + view mutations for undo (M5); settings excluded.
+      // Track graph + view + edits for undo/redo (M5); settings/summaries excluded.
       partialize: (s) => ({
         graph: s.graph,
         hierarchyMode: s.hierarchyMode,
@@ -229,6 +346,7 @@ export const useStore = create<AppState>()(
         customRootId: s.customRootId,
         collapsed: s.collapsed,
         topK: s.topK,
+        edits: s.edits,
       }),
       equality: (a, b) =>
         a.graph === b.graph &&
@@ -237,7 +355,8 @@ export const useStore = create<AppState>()(
         a.layoutDirection === b.layoutDirection &&
         a.customRootId === b.customRootId &&
         a.topK === b.topK &&
-        a.collapsed === b.collapsed,
+        a.collapsed === b.collapsed &&
+        a.edits === b.edits,
       limit: 100,
     }
   )

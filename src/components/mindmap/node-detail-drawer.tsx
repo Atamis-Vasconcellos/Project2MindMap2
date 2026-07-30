@@ -34,12 +34,12 @@ const PROV_STYLE: Record<Provenance, string> = {
 };
 
 export function NodeDetailDrawer() {
-  const nodeId = useStore((s) => s.selectedNodeId);
+  const nodeId = useStore((s) => s.drawerNodeId);
   const graph = useStore((s) => s.graph);
   const summaries = useStore((s) => s.summaries);
   const settings = useStore((s) => s.settings);
   const setSummary = useStore((s) => s.setSummary);
-  const setSelectedNode = useStore((s) => s.setSelectedNode);
+  const openDrawer = useStore((s) => s.openDrawer);
   const [generating, setGenerating] = useState(false);
 
   const node = nodeId && graph ? graph.nodes[nodeId] : null;
@@ -94,7 +94,7 @@ export function NodeDetailDrawer() {
   };
 
   return (
-    <Sheet open={!!nodeId} onOpenChange={(o) => !o && setSelectedNode(null)}>
+    <Sheet open={!!nodeId} onOpenChange={(o) => !o && openDrawer(null)}>
       <SheetContent className="w-full sm:max-w-md overflow-y-auto">
         <SheetHeader>
           <div className="flex items-start justify-between gap-2 pr-6">
@@ -110,7 +110,7 @@ export function NodeDetailDrawer() {
               variant="ghost"
               size="sm"
               className="h-7 w-7 p-0 shrink-0 absolute right-4 top-4"
-              onClick={() => setSelectedNode(null)}
+              onClick={() => openDrawer(null)}
             >
               <X className="h-4 w-4" />
             </Button>

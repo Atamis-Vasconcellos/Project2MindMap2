@@ -23,7 +23,7 @@ interface Props {
 export function SearchOverlay({ open, onOpenChange }: Props) {
   const graph = useStore((s) => s.graph);
   const summaries = useStore((s) => s.summaries);
-  const setSelectedNode = useStore((s) => s.setSelectedNode);
+  const openDrawer = useStore((s) => s.openDrawer);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -56,7 +56,7 @@ export function SearchOverlay({ open, onOpenChange }: Props) {
   }, [graph, query]);
 
   const selectResult = (id: string) => {
-    setSelectedNode(id);
+    openDrawer(id);
     onOpenChange(false);
   };
 

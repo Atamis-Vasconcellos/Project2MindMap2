@@ -12,9 +12,10 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { Users, FolderTree, GitBranch, ArrowRight, ArrowDown, Expand, Shrink, Sparkles, Search, X, Check } from 'lucide-react';
+import { Users, FolderTree, GitBranch, ArrowRight, ArrowDown, Expand, Shrink, Sparkles, Search, X, Check, Pencil, Undo2, Redo2, Plus, Trash2 } from 'lucide-react';
 import { BatchSummariesDialog } from './batch-summaries';
 import { SearchOverlay } from './search-overlay';
+import { editCount, hasEdits } from '@/lib/edit-layer';
 
 export function Toolbar() {
   const hierarchyMode = useStore((s) => s.hierarchyMode);
@@ -27,6 +28,16 @@ export function Toolbar() {
   const setTopK = useStore((s) => s.setTopK);
   const graph = useStore((s) => s.graph);
   const summaries = useStore((s) => s.summaries);
+  const editMode = useStore((s) => s.editMode);
+  const setEditMode = useStore((s) => s.setEditMode);
+  const edits = useStore((s) => s.edits);
+  const undo = useStore((s) => s.undo);
+  const redo = useStore((s) => s.redo);
+  const clearEdits = useStore((s) => s.clearEdits);
+  const selectedNodeId = useStore((s) => s.selectedNodeId);
+  const addChildNode = useStore((s) => s.addChildNode);
+  const addSiblingNode = useStore((s) => s.addSiblingNode);
+  const deleteNode = useStore((s) => s.deleteNode);
   const [batchOpen, setBatchOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const collapsed = useStore((s) => s.collapsed);
@@ -230,7 +241,116 @@ export function Toolbar() {
           </TooltipTrigger>
           <TooltipContent>Gerar resumos leigos em lote (M4)</TooltipContent>
         </Tooltip>
+
+        <Separator orientation="vertical" className="h-6" />
+
+        {/* Edit mode toggle */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant={editMode ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setEditMode(!editMode)}
+              className="h-7 gap-1.5"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{editMode ? 'Editando' : 'Editar'}</span>
+              {hasEdits(edits) && (
+                <span className="ml-0.5 rounded bg-background/30 px-1 text-[9px] font-mono tabular-nums">
+                  {editCount(edits)}
+                </span>
+              )}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Modo edição (Tab=fIlho, Enter=irmão, Del=remover, F2=renomear)</TooltipContent>
+        </Tooltip>
+
+        {/* Undo/Redo — only in edit mode */}
+        {editMode && (
+          <>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="outline" size="sm" onClick={undo} className="h-7 w-7 p-0">
+                  <Undo2 className="h-3.5 w-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Desfazer (Ctrl+Z)</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="outline" size="sm" onClick={redo} className="h-7 w-7 p-0">
+                  <Redo2 className="h-3.5 w-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Refazer (Ctrl+Y)</TooltipContent>
+            </Tooltip>
+            {hasEdits(edits) && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button variant="ghost" size="sm" onClick={clearEdits} className="h-7 text-[11px]">
+                    Limpar edições
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Descartar todas as edições</TooltipContent>
+              </Tooltip>
+            )}
+          </>
+        )}
       </div>
+
+      {/* Edit-mode action bar (floating, bottom-right) */}
+      {editMode && selectedNodeId && !selectedNodeId.startsWith('__') && (
+        <div className="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-lg border bg-card/90 p-1.5 shadow-md backdrop-blur">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 text-xs"
+                onClick={() => {
+                  const id = addChildNode(selectedNodeId, '');
+                  if (id) useStore.getState().setSelectedNode(id);
+                }}
+              >
+                <Plus className="h-3 w-3" /> Filho
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Adicionar nó filho (Tab)</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 text-xs"
+                onClick={() => {
+                  const id = addSiblingNode(selectedNodeId, '');
+                  if (id) useStore.getState().setSelectedNode(id);
+                }}
+              >
+                <Plus className="h-3 w-3" /> Irmão
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Adicionar nó irmão (Enter)</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 text-xs text-destructive"
+                onClick={() => {
+                  deleteNode(selectedNodeId);
+                  useStore.getState().setSelectedNode(null);
+                }}
+              >
+                <Trash2 className="h-3 w-3" /> Remover
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Remover nó (Delete)</TooltipContent>
+          </Tooltip>
+        </div>
+      )}
 
       <BatchSummariesDialog open={batchOpen} onOpenChange={setBatchOpen} />
       <SearchOverlay open={searchOpen} onOpenChange={setSearchOpen} />

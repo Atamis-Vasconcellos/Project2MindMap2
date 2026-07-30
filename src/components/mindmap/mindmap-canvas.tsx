@@ -19,6 +19,7 @@ import '@xyflow/react/dist/style.css';
 import { useStore } from '@/lib/store';
 import { buildTreeView, selectVisibleTree, expandMoreNode } from '@/lib/tree-engine';
 import { layoutTree, buildFlowNodes, buildFlowEdges } from '@/lib/layout';
+import { applyEdits } from '@/lib/edit-layer';
 import { MindNodeView, type MindNodeData } from './mind-node';
 import { Toolbar } from './toolbar';
 import { ProvenanceLegend } from './legend';
@@ -28,7 +29,9 @@ import { useTheme } from 'next-themes';
 const nodeTypes = { mind: MindNodeView };
 
 function CanvasInner() {
-  const graph = useStore((s) => s.graph);
+  const rawGraph = useStore((s) => s.graph);
+  const edits = useStore((s) => s.edits);
+  const editMode = useStore((s) => s.editMode);
   const hierarchyMode = useStore((s) => s.hierarchyMode);
   const rootMode = useStore((s) => s.rootMode);
   const layoutDirection = useStore((s) => s.layoutDirection);
@@ -41,9 +44,22 @@ function CanvasInner() {
   const expandMore = useStore((s) => s.expandMore);
   const reroot = useStore((s) => s.reroot);
   const setSelectedNode = useStore((s) => s.setSelectedNode);
+  const openDrawer = useStore((s) => s.openDrawer);
+  const addChildNode = useStore((s) => s.addChildNode);
+  const addSiblingNode = useStore((s) => s.addSiblingNode);
+  const renameNode = useStore((s) => s.renameNode);
+  const deleteNode = useStore((s) => s.deleteNode);
+  const undo = useStore((s) => s.undo);
+  const redo = useStore((s) => s.redo);
   const { resolvedTheme } = useTheme();
 
-  // Build the full tree view (pure derivation from M2 + view-state).
+  // Effective graph = M2 + edit layer applied (does NOT mutate M2).
+  const graph = useMemo(() => {
+    if (!rawGraph) return null;
+    return applyEdits(rawGraph, edits);
+  }, [rawGraph, edits]);
+
+  // Build the full tree view (pure derivation from effective graph + view-state).
   const tree = useMemo(() => {
     if (!graph) return null;
     return buildTreeView(graph, hierarchyMode, rootMode, customRootId);
@@ -89,7 +105,8 @@ function CanvasInner() {
     return () => clearTimeout(t);
   }, [hierarchyMode, rootMode, customRootId, layoutDirection, fitView]);
 
-  // Click: expand/collapse community & "more" nodes; open drawer for real nodes.
+  // Click: expand/collapse community & "more" nodes; select real nodes.
+  // In edit mode: single click selects (for shortcuts). In view mode: opens drawer.
   const onNodeClick: NodeMouseHandler = useCallback(
     (_, node) => {
       const d = node.data as MindNodeData;
@@ -102,24 +119,82 @@ function CanvasInner() {
         toggleCollapse(node.id);
         return;
       }
-      // real node → open detail drawer
+      // real node → edit mode: select only; view mode: open drawer
       if (d.kind === 'real') {
-        setSelectedNode(node.id);
+        if (editMode) {
+          setSelectedNode(node.id);
+        } else {
+          openDrawer(node.id);
+        }
       }
     },
-    [toggleCollapse, expandMore, setSelectedNode]
+    [toggleCollapse, expandMore, setSelectedNode, openDrawer, editMode]
   );
 
-  // Double-click a real node → re-root the tree there (re-BFS).
+  // Double-click a real node → re-root (view mode) or edit (edit mode handles it in node).
   const onNodeDoubleClick: NodeMouseHandler = useCallback(
     (_, node) => {
       const d = node.data as MindNodeData;
+      // In edit mode, the node handles its own double-click for inline edit.
+      if (editMode) return;
       if (d.kind === 'real') {
         reroot(node.id);
       }
     },
-    [reroot]
+    [reroot, editMode]
   );
+
+  // Keyboard shortcuts (M5): only when editMode is on.
+  useEffect(() => {
+    if (!editMode || !graph) return;
+    const handler = (e: KeyboardEvent) => {
+      // Don't intercept when typing in an input/textarea.
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) return;
+
+      // Ctrl+Z / Cmd+Z = undo; Ctrl+Shift+Z or Ctrl+Y = redo (work without selection)
+      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+        return;
+      }
+      if (((e.ctrlKey || e.metaKey) && e.key === 'y') || ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'Z')) {
+        e.preventDefault();
+        redo();
+        return;
+      }
+
+      // The following shortcuts require a real node selection.
+      if (!selectedNodeId || selectedNodeId.startsWith('__')) return;
+
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const id = addChildNode(selectedNodeId, '');
+        if (id) setSelectedNode(id);
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const id = addSiblingNode(selectedNodeId, '');
+        if (id) setSelectedNode(id);
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        deleteNode(selectedNodeId);
+        setSelectedNode(null);
+        return;
+      }
+      if (e.key === 'F2') {
+        e.preventDefault();
+        // Trigger inline rename via custom event
+        window.dispatchEvent(new CustomEvent('p2mm:rename', { detail: selectedNodeId }));
+        return;
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [editMode, graph, selectedNodeId, addChildNode, addSiblingNode, deleteNode, setSelectedNode, undo, redo]);
 
   if (!graph || !tree || !visible) return null;
 

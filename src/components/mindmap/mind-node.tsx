@@ -1,10 +1,11 @@
 'use client';
 
-import { memo } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { ChevronRight, ChevronDown, FileCode, FileText, Network, Users, MoreHorizontal, FolderX, Boxes, Sparkles } from 'lucide-react';
+import { ChevronRight, ChevronDown, FileCode, FileText, Network, Users, MoreHorizontal, FolderX, Boxes, Sparkles, Pencil } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Provenance } from '@/lib/types';
+import { useStore } from '@/lib/store';
 
 export interface MindNodeData {
   label: string;
@@ -16,6 +17,7 @@ export interface MindNodeData {
   collapsed?: boolean;
   isCollapsed?: boolean;
   hasSummary?: boolean;
+  isUserNode?: boolean;
   [key: string]: unknown;
 }
 
@@ -51,8 +53,44 @@ function kindIcon(kind: MindNodeData['kind']) {
   }
 }
 
-function MindNodeComponent({ data, selected }: NodeProps) {
+function MindNodeComponent({ data, selected, id }: NodeProps) {
   const d = data as MindNodeData;
+  const editMode = useStore((s) => s.editMode);
+  const renameNode = useStore((s) => s.renameNode);
+  const [editing, setEditing] = useState(false);
+  const [editValue, setEditValue] = useState(d.label);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Listen for rename events (F2 shortcut).
+  useEffect(() => {
+    if (!editMode) return;
+    const handler = (e: Event) => {
+      const ce = e as CustomEvent<string>;
+      if (ce.detail === id) {
+        setEditValue(d.label);
+        setEditing(true);
+        setTimeout(() => inputRef.current?.focus(), 0);
+      }
+    };
+    window.addEventListener('p2mm:rename', handler);
+    return () => window.removeEventListener('p2mm:rename', handler);
+  }, [editMode, id, d.label]);
+
+  // Double-click in edit mode → start editing.
+  const onDoubleClick = (e: React.MouseEvent) => {
+    if (!editMode || d.kind !== 'real') return;
+    e.stopPropagation();
+    setEditValue(d.label);
+    setEditing(true);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const commitEdit = () => {
+    setEditing(false);
+    const v = editValue.trim();
+    if (v && v !== d.label) renameNode(id, v);
+  };
+
   const commColor =
     d.community !== undefined && d.community >= 0
       ? COMM_COLORS[d.community % COMM_COLORS.length]
@@ -60,13 +98,16 @@ function MindNodeComponent({ data, selected }: NodeProps) {
 
   return (
     <div
+      onDoubleClick={onDoubleClick}
       className={cn(
         'group relative flex items-center gap-2 rounded-md border border-l-4 bg-card px-2.5 py-1.5 shadow-sm transition-all',
         'hover:shadow-md hover:border-primary/40',
         selected && 'ring-2 ring-primary/50 shadow-md',
         commColor,
         d.kind === 'more' && 'border-dashed bg-muted/40',
-        d.kind === 'repo-root' && 'bg-primary/10 border-primary'
+        d.kind === 'repo-root' && 'bg-primary/10 border-primary',
+        d.isUserNode && 'ring-1 ring-primary/30 bg-primary/5',
+        editMode && d.kind === 'real' && 'cursor-text'
       )}
       style={{ width: 200 }}
     >
@@ -85,18 +126,43 @@ function MindNodeComponent({ data, selected }: NodeProps) {
           <FileCode className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
         ))}
 
-      <span
-        className={cn(
-          'flex-1 truncate text-xs',
-          d.kind === 'repo-root' && 'font-semibold',
-          d.kind === 'community' && 'font-medium',
-          d.kind === 'more' && 'text-muted-foreground italic',
-          d.kind === 'real' && 'font-normal'
-        )}
-        title={d.label}
-      >
-        {d.label}
-      </span>
+      {editing ? (
+        <input
+          ref={inputRef}
+          value={editValue}
+          onChange={(e) => setEditValue(e.target.value)}
+          onBlur={commitEdit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commitEdit();
+            } else if (e.key === 'Escape') {
+              setEditing(false);
+            }
+          }}
+          onClick={(e) => e.stopPropagation()}
+          className="flex-1 bg-transparent text-xs outline-none border-b border-primary"
+          style={{ minWidth: 0 }}
+        />
+      ) : (
+        <span
+          className={cn(
+            'flex-1 truncate text-xs',
+            d.kind === 'repo-root' && 'font-semibold',
+            d.kind === 'community' && 'font-medium',
+            d.kind === 'more' && 'text-muted-foreground italic',
+            d.kind === 'real' && 'font-normal'
+          )}
+          title={d.label}
+        >
+          {d.label}
+        </span>
+      )}
+
+      {/* Edit-mode pencil hint */}
+      {editMode && d.kind === 'real' && !editing && (
+        <Pencil className="h-2.5 w-2.5 text-muted-foreground/50 opacity-0 group-hover:opacity-100 shrink-0" />
+      )}
 
       {d.provenance && (
         <span

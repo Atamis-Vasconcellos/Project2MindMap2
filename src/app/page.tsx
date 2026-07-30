@@ -34,6 +34,16 @@ export default function Home() {
   const graph = useStore((s) => s.graph);
   const lastParse = useStore((s) => s.lastParse);
   const summariesCount = useStore((s) => s.summaries.size);
+  const editCountVal = useStore((s) => {
+    const e = s.edits;
+    return (
+      Object.keys(e.addedNodes).length +
+      Object.keys(e.renamed).length +
+      e.deleted.size +
+      e.addedEdges.length +
+      e.deletedEdges.size
+    );
+  });
   const setGraph = useStore((s) => s.setGraph);
   const clearGraph = useStore((s) => s.clearGraph);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
@@ -319,7 +329,7 @@ export default function Home() {
       <footer className="mt-auto border-t bg-background/80 backdrop-blur">
         <div className="container mx-auto px-4 py-3 text-xs text-muted-foreground flex items-center justify-between">
           <span>
-            Project2MindMap · Etapa 3/6 · M4 resumos leigos + M7 proveniência visível
+            Project2MindMap · Etapa 4/6 · M5 editor CRUD + atalhos + undo/redo
           </span>
           {graph && (
             <span className="font-mono flex items-center gap-3">
@@ -329,6 +339,9 @@ export default function Home() {
               </span>
               {summariesCount > 0 && (
                 <span className="text-primary">✦ {summariesCount} resumos</span>
+              )}
+              {editCountVal > 0 && (
+                <span className="text-amber-600 dark:text-amber-400">✎ {editCountVal} edições</span>
               )}
             </span>
           )}

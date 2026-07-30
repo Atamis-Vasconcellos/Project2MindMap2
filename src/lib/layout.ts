@@ -72,6 +72,7 @@ export function buildFlowNodes(
     let degree: number | undefined;
     let provenance: Provenance | undefined;
     let collapsed: boolean;
+    let isUserNode = false;
 
     if (syn) {
       label = syn.label;
@@ -89,6 +90,7 @@ export function buildFlowNodes(
       degree = real.degree;
       provenance = worstProvenance(graph, id);
       collapsed = false;
+      isUserNode = id.startsWith('user:');
     } else {
       continue;
     }
@@ -107,6 +109,7 @@ export function buildFlowNodes(
         collapsed,
         isCollapsed: collapsed && (tree.children.get(id)?.length ?? 0) > 0,
         hasSummary: summaries?.has(id) ?? false,
+        isUserNode,
       },
     });
   }
