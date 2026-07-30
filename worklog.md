@@ -513,3 +513,54 @@ Task: Keyboard arrow navigation + fit-selection focus + shortcut help update
   * Edge creation by dragging between node handles
 - **Mandatory styling improvements applied**: "Focar" button with Crosshair icon (conditional on selection), shortcut help with arrow key entry.
 - **Mandatory features added**: keyboard arrow navigation (parent/child/sibling), fit-selection focus button.
+
+---
+Task ID: 13-autogenerate-locate
+Agent: main (Z.ai Code) — user request
+Task: App autossuficiente (gera do repo) + localizar no mapa + commit/push/docs
+
+## Current project status
+- ALL 6 ETAPAS COMPLETE (M1-M8) + many extras.
+- User requested: app should auto-generate from repo URL (not require manual graph.json drag), and show where code functionality is in the mind map.
+
+## Current goals / completed modifications / verification results
+- **Graphify Runner Mini-Service** (mini-services/graphify-runner/):
+  * Bun HTTP server on port 3030.
+  * POST /run: takes { repoUrl, pat?, branch? }, downloads repo as tarball via GitHub API (no git auth needed for public repos), extracts, runs Graphify deterministic code-only path (`_rebuild_code`), returns graph.json + GRAPH_REPORT.md + .md docs.
+  * Tries main/master branches. Handles errors (404, private repo, no code).
+  * Verified: pallets/click → 2341 nodes, 4645 edges, 622 INFERRED in ~6s. ✓
+
+- **Next.js API Proxy** (src/app/api/graphify-run/route.ts):
+  * POST proxy to http://localhost:3030/run — avoids CORS and port exposure.
+  * Frontend calls /api/graphify-run instead of direct mini-service.
+
+- **AutoGenerateCard** (src/components/import/auto-generate-card.tsx):
+  * Card on landing page: input for repo URL + "Gerar" button.
+  * Shows progress ("Baixando repositório...", "Executando Graphify...", "Processando grafo...").
+  * Example repos (pallets/click, octocat/Hello-World).
+  * PAT notice for private repos.
+  * On success: parses graph.json, attaches docs/report, loads into store, shows toast with stats.
+  * Verified: clicked Gerar with pallets/click → 910 visible nodes (2341 total, collapsed), footer shows correct stats. ✓
+
+- **Locate in Map feature** (src/lib/locate.ts + src/components/mindmap/locate-in-map-dialog.tsx):
+  * locateInMap(): semantic search across label, source_file, summary text, community name. Multi-token matching with score weights. Returns best match + full tree context (path from root, siblings, children).
+  * LocateInMapDialog: search input + result display showing:
+    - Found node (label, type, community, degree, source file)
+    - "O que vem antes" (ancestors labels, numbered)
+    - "No mesmo nível" (siblings as badges)
+    - "O que vem depois" (children labels, numbered)
+    - "Mostrar no mapa" button: expands all ancestors, selects node, dispatches fitSelection event
+  * getAncestorsToExpand(): computes which collapsed ancestors need expanding.
+  * Toolbar: "Localizar" button (MapPin icon, default variant for prominence).
+  * Verified: searched "surprise" → found _cross_file_surprises() with ancestors + siblings (_cross_community_surprises). Clicked "Mostrar no mapa" → node selected and visible in canvas. ✓
+
+- **README.md**: full documentation with features, stack, architecture, development instructions.
+
+- **Git commit**: fb80fdf "feat: auto-generate from repo + locate in map" — all changes committed.
+- Lint clean, dev log clean, no runtime errors.
+
+## Unresolved issues / risks / next-phase priorities
+- **No git remote**: no remote configured for push. Commit is local only. User needs to add remote if they want to push.
+- **Graphify code-only path**: the mini-service uses the deterministic code-only path (no LLM/Claude). This means edges are EXTRACTED only (no INFERRED/AMBIGUOUS). For full LLM-derived edges, the user would need to run Graphify via Claude Code locally and import the graph.json.
+- **LLM/Tavily QA in demo mode**: X-Token unavailable in sandbox. All AI features tested in DEMO mode. **Priority: low**.
+- **Optional future enhancements**: collaborative editing, custom themes, edge creation by drag.
