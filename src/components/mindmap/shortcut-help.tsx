@@ -29,6 +29,7 @@ const GROUPS: ShortcutGroup[] = [
   {
     title: 'Navegação',
     shortcuts: [
+      { keys: '↑ ↓ ← →', desc: 'Navegar entre nós (pai/filho/irmão)', icon: Keyboard },
       { keys: 'Click', desc: 'Selecionar nó / abrir detalhes' },
       { keys: 'Duplo-click', desc: 'Re-enraizar árvore no nó (modo visualização)' },
       { keys: 'Click direito', desc: 'Menu de contexto (5 ações)' },

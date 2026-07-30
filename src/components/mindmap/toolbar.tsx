@@ -12,7 +12,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { Users, FolderTree, GitBranch, ArrowRight, ArrowDown, Expand, Shrink, Sparkles, Search, X, Check, Pencil, Undo2, Redo2, Plus, Trash2, Download } from 'lucide-react';
+import { Users, FolderTree, GitBranch, ArrowRight, ArrowDown, Expand, Shrink, Sparkles, Search, X, Check, Pencil, Undo2, Redo2, Plus, Trash2, Download, Crosshair } from 'lucide-react';
 import { BatchSummariesDialog } from './batch-summaries';
 import { SearchOverlay } from './search-overlay';
 import { ExportImportDialog } from './export-import-dialog';
@@ -209,6 +209,27 @@ export function Toolbar() {
           </TooltipTrigger>
           <TooltipContent>Colapsar/expandir todas as comunidades</TooltipContent>
         </Tooltip>
+
+        {/* Fit selection */}
+        {selectedNodeId && !selectedNodeId.startsWith('__') && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  // Dispatch a custom event that the canvas listens for
+                  window.dispatchEvent(new CustomEvent('p2mm:fitSelection', { detail: selectedNodeId }));
+                }}
+                className="h-7"
+              >
+                <Crosshair className="h-3.5 w-3.5 mr-1" />
+                Focar
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Focar no nó selecionado + vizinhos</TooltipContent>
+          </Tooltip>
+        )}
 
         <Separator orientation="vertical" className="h-6" />
 

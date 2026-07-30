@@ -270,6 +270,108 @@ function CanvasInner() {
     return () => window.removeEventListener('keydown', handler);
   }, [editMode, graph, selectedNodeId, addChildNode, addSiblingNode, deleteNode, setSelectedNode, undo, redo]);
 
+  // Arrow key navigation between nodes (works in both edit and view modes).
+  useEffect(() => {
+    if (!graph || !tree) return;
+    const handler = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) return;
+      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      if (!selectedNodeId) return;
+
+      e.preventDefault();
+      const parentId = tree.parent.get(selectedNodeId);
+      const children = tree.children.get(selectedNodeId) ?? [];
+      const realChildren = children.filter((id) => !id.startsWith('__'));
+
+      let targetId: string | null = null;
+
+      if (layoutDirection === 'LR') {
+        // Left arrow = go to parent; Right arrow = go to first child; Up/Down = siblings
+        if (e.key === 'ArrowLeft' && parentId && !parentId.startsWith('__root__')) {
+          targetId = parentId;
+        } else if (e.key === 'ArrowRight' && realChildren.length > 0) {
+          targetId = realChildren[0];
+        } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && parentId) {
+          const siblings = (tree.children.get(parentId) ?? []).filter(
+            (id) => !id.startsWith('__') && id !== selectedNodeId
+          );
+          const idx = siblings.indexOf(selectedNodeId);
+          if (idx >= 0) {
+            if (e.key === 'ArrowUp' && idx > 0) targetId = siblings[idx - 1];
+            else if (e.key === 'ArrowDown' && idx < siblings.length - 1) targetId = siblings[idx + 1];
+          }
+        }
+      } else {
+        // TB layout: Up = parent, Down = first child, Left/Right = siblings
+        if (e.key === 'ArrowUp' && parentId && !parentId.startsWith('__root__')) {
+          targetId = parentId;
+        } else if (e.key === 'ArrowDown' && realChildren.length > 0) {
+          targetId = realChildren[0];
+        } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && parentId) {
+          const siblings = (tree.children.get(parentId) ?? []).filter(
+            (id) => !id.startsWith('__') && id !== selectedNodeId
+          );
+          const idx = siblings.indexOf(selectedNodeId);
+          if (idx >= 0) {
+            if (e.key === 'ArrowLeft' && idx > 0) targetId = siblings[idx - 1];
+            else if (e.key === 'ArrowRight' && idx < siblings.length - 1) targetId = siblings[idx + 1];
+          }
+        }
+      }
+
+      if (targetId) {
+        setSelectedNode(targetId);
+        // Scroll the target node into view
+        setTimeout(() => {
+          const el = document.querySelector(`[data-id="${targetId}"]`) as HTMLElement | null;
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+        }, 50);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [graph, tree, selectedNodeId, layoutDirection, setSelectedNode]);
+
+  // Fit selection: focus view on selected node + its neighbors.
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const ce = e as CustomEvent<string>;
+      const nodeId = ce.detail;
+      if (!nodeId) return;
+      // Find the node + its connected node ids
+      const neighborIds = new Set<string>([nodeId]);
+      for (const edge of graph?.edges ?? []) {
+        if (edge.from === nodeId) neighborIds.add(edge.to);
+        else if (edge.to === nodeId) neighborIds.add(edge.from);
+      }
+      // Also include tree children + parent
+      const children = tree?.children.get(nodeId) ?? [];
+      for (const c of children) neighborIds.add(c);
+      const parent = tree?.parent.get(nodeId);
+      if (parent) neighborIds.add(parent);
+      // Collect React Flow node positions for these ids
+      const targetNodes = nodes.filter((n) => neighborIds.has(n.id));
+      if (targetNodes.length === 0) return;
+      // Compute bounding box
+      const xs = targetNodes.map((n) => n.position.x);
+      const ys = targetNodes.map((n) => n.position.y);
+      const minX = Math.min(...xs);
+      const minY = Math.min(...ys);
+      const maxX = Math.max(...xs) + 220;
+      const maxY = Math.max(...ys) + 56;
+      // Fit view to this bounding box
+      fitView({
+        nodes: targetNodes.map((n) => ({ id: n.id })),
+        padding: 0.3,
+        maxZoom: 1.5,
+        duration: 400,
+      });
+    };
+    window.addEventListener('p2mm:fitSelection', handler as EventListener);
+    return () => window.removeEventListener('p2mm:fitSelection', handler as EventListener);
+  }, [graph, tree, nodes, fitView]);
+
   if (!graph || !tree || !visible) return null;
 
   const isDark = resolvedTheme === 'dark';

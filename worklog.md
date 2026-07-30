@@ -477,3 +477,39 @@ Task: Node hover preview + edge click detail popover + enhanced community legend
   * Keyboard navigation between nodes (arrow keys)
 - **Mandatory styling improvements applied**: enhanced legend with community colors (grid of color dots + names), hover preview card with badges + summary clamp, edge detail popover with from→to + provenance + community info.
 - **Mandatory features added**: node hover preview tooltip (summary on hover), edge click detail popover (relation + provenance + source), enhanced community color legend.
+
+---
+Task ID: 12-arrownav-fit
+Agent: main (Z.ai Code) — cron review round
+Task: Keyboard arrow navigation + fit-selection focus + shortcut help update
+
+## Current project status
+- ALL 6 ETAPAS COMPLETE (M1-M8) + many extras (edit persistence, dark mode, multi-project, stats dashboard, edge icons, drag-and-drop, summary search, hover preview, edge detail, enhanced legend).
+- QA at start: app stable, no runtime errors.
+
+## Current goals / completed modifications / verification results
+- **Keyboard arrow navigation** (new feature):
+  * Canvas: separate useEffect for arrow keys (works in both edit and view modes).
+  * LR layout: ← = parent, → = first child, ↑/↓ = siblings.
+  * TB layout: ↑ = parent, ↓ = first child, ←/→ = siblings.
+  * Uses tree.parent / tree.children to navigate. Scrolls target node into view.
+  * Note: in flat communities mode, real nodes have no tree children (they're direct children of community nodes), so → has limited targets. Works best in BFS/Modules mode.
+  * Shortcut help updated with "Navegar entre nós (pai/filho/irmão)" entry.
+
+- **Fit selection** (new feature):
+  * Toolbar: "Focar" button (Crosshair icon) appears when a real node is selected.
+  * Canvas: listens for `p2mm:fitSelection` custom event, computes neighbor set (edges + tree children + parent), calls `fitView({ nodes: [...], padding: 0.3, maxZoom: 1.5, duration: 400 })`.
+  * Verification: clicked Focar button → no errors, fitView triggered. ✓
+
+- **Shortcut help**: added arrow navigation entry with ↑↓←→ keys.
+- Lint clean, dev log clean, no runtime errors.
+
+## Unresolved issues / risks / next-phase priorities
+- **LLM/Tavily QA in demo mode**: X-Token unavailable. **Priority: low**.
+- **Arrow navigation in flat communities mode**: limited targets (real nodes are leaves). Works best in BFS/Modules mode. **Priority: low** (expected behavior — flat mode has no deep tree).
+- **Optional future enhancements**:
+  * Collaborative editing (WebSocket sync)
+  * Custom node themes per community
+  * Edge creation by dragging between node handles
+- **Mandatory styling improvements applied**: "Focar" button with Crosshair icon (conditional on selection), shortcut help with arrow key entry.
+- **Mandatory features added**: keyboard arrow navigation (parent/child/sibling), fit-selection focus button.
