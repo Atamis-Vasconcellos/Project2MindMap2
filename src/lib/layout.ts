@@ -110,6 +110,7 @@ export function buildFlowNodes(
         isCollapsed: collapsed && (tree.children.get(id)?.length ?? 0) > 0,
         hasSummary: summaries?.has(id) ?? false,
         isUserNode,
+        childCount: tree.children.get(id)?.length ?? 0,
       },
     });
   }

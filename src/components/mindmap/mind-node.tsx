@@ -18,6 +18,7 @@ export interface MindNodeData {
   isCollapsed?: boolean;
   hasSummary?: boolean;
   isUserNode?: boolean;
+  childCount?: number;
   [key: string]: unknown;
 }
 
@@ -183,6 +184,13 @@ function MindNodeComponent({ data, selected, id }: NodeProps) {
       {d.kind === 'real' && d.degree !== undefined && d.degree > 0 && (
         <span className="rounded bg-muted px-1 py-0.5 text-[8px] font-mono leading-none text-muted-foreground">
           {d.degree}
+        </span>
+      )}
+
+      {/* Child count badge for community/orphans nodes */}
+      {d.childCount !== undefined && d.childCount > 0 && (d.kind === 'community' || d.kind === 'orphans') && (
+        <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[8px] font-mono font-semibold leading-none text-primary">
+          {d.childCount}
         </span>
       )}
 

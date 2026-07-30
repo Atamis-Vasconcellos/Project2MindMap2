@@ -11,10 +11,12 @@ import { GitHubImport } from '@/components/import/github-import';
 import { SettingsSheet } from '@/components/settings/settings-sheet';
 import { MindMapCanvas } from '@/components/mindmap/mindmap-canvas';
 import { ShortcutHelpOverlay, useShortcutHelp } from '@/components/mindmap/shortcut-help';
+import { ProjectsDrawer } from '@/components/mindmap/projects-drawer';
+import { ThemeToggle } from '@/components/mindmap/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { Brain, Settings, Sparkles, Trash2, Network, FileJson, Keyboard } from 'lucide-react';
+import { Brain, Settings, Sparkles, Trash2, Network, FileJson, Keyboard, FolderOpen } from 'lucide-react';
 import { toast } from 'sonner';
 import type { FetchedFile } from '@/lib/github';
 
@@ -55,6 +57,7 @@ export default function Home() {
   editsRef.current = edits;
   const [loading, setLoading] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'mapa' | 'diag'>('mapa');
+  const [projectsOpen, setProjectsOpen] = useState(false);
   const shortcutHelp = useShortcutHelp();
 
   /** Load cached summaries + edits from IndexedDB into the store (if any). */
@@ -262,16 +265,22 @@ export default function Home() {
           </div>
           <div className="flex items-center gap-1">
             {graph && (
+              <Button variant="ghost" size="sm" onClick={() => setProjectsOpen(true)} title="Projetos salvos">
+                <FolderOpen className="h-4 w-4" />
+              </Button>
+            )}
+            {graph && (
               <Button variant="ghost" size="sm" onClick={() => shortcutHelp.setOpen(true)} title="Atalhos (?)">
                 <Keyboard className="h-4 w-4" />
               </Button>
             )}
+            <ThemeToggle />
             <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(true)}>
-              <Settings className="h-4 w-4 mr-1" /> Configurações
+              <Settings className="h-4 w-4 mr-1" /> <span className="hidden sm:inline">Configurações</span>
             </Button>
             {graph && (
               <Button variant="ghost" size="sm" onClick={clearGraph}>
-                <Trash2 className="h-4 w-4 mr-1" /> Limpar
+                <Trash2 className="h-4 w-4 mr-1" /> <span className="hidden sm:inline">Limpar</span>
               </Button>
             )}
           </div>
@@ -411,6 +420,7 @@ export default function Home() {
 
       <SettingsSheet />
       <ShortcutHelpOverlay open={shortcutHelp.open} onOpenChange={shortcutHelp.setOpen} />
+      <ProjectsDrawer open={projectsOpen} onOpenChange={setProjectsOpen} />
     </div>
   );
 }

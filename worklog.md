@@ -325,3 +325,42 @@ Task: Edit layer persistence + keyboard shortcut help + landing page polish + ma
   * Drag-and-drop node re-parenting
 - **Mandatory styling improvements applied**: polished hero with feature grid, keyboard hint badge, group-hover effects on sample cards, shortcut help overlay with icon+description+kbd badges.
 - **Mandatory features added**: edit layer persistence (IndexedDB v4), keyboard shortcut help overlay (? key), improved landing page with feature highlights.
+
+---
+Task ID: 8-projects-darkmode
+Agent: main (Z.ai Code) — cron review round
+Task: Multi-project management + dark mode toggle + community count badges + styling polish
+
+## Current project status
+- ALL 6 ETAPAS COMPLETE (M1-M8) + edit layer persistence + shortcut help + landing polish.
+- QA at start: app stable, no runtime errors.
+
+## Current goals / completed modifications / verification results
+- **Multi-project management** (new feature):
+  * ProjectsDrawer component (projects-drawer.tsx): Sheet showing saved projects from IndexedDB. "Salvar projeto atual" button, list with project name + node count badge + timestamp + Abrir/Remover buttons. Empty state with icon + instructions.
+  * Fixed loadProject: stored graph is internal MindGraph format (not raw NetworkX JSON), so construct ParseResult directly instead of re-parsing via parseGraphJson. Loads cached summaries + edits on project load.
+  * Header: FolderOpen icon button opens the drawer (only when graph is loaded).
+  * Verification: loaded httpx (144 nós) → opened projects drawer → clicked Abrir on saved mixed_corpus → graph changed to "22 nós · 38 arestas · 19 INFERRED" + 28 nodes rendered with community badges. ✓
+
+- **Dark mode toggle** (new feature):
+  * ThemeToggle component (theme-toggle.tsx): Sun/Moon icon button, toggles next-themes.
+  * layout.tsx: added ThemeProvider (attribute="class", defaultTheme="light", enableSystem=false). Updated metadata title/description to Project2MindMap.
+  * Verification: clicked toggle → `document.documentElement.classList` gained 'dark' class → screenshot taken in dark mode. ✓
+
+- **Community count badges** (styling improvement):
+  * mind-node.tsx: added childCount badge (rounded-full, primary color) for community/orphans nodes showing number of children.
+  * layout.tsx: buildFlowNodes passes childCount from tree.children.
+  * Verification: 5 community nodes all show count badges (e.g., "Comunidade 06" = 6 children). ✓
+
+- **Header polish**: responsive labels (hidden sm:inline on Configurações/Limpar), icon-only on mobile.
+- Lint clean, dev log clean, no runtime errors.
+
+## Unresolved issues / risks / next-phase priorities
+- **LLM/Tavily QA in demo mode**: z-ai-web-dev-sdk X-Token unavailable. **Priority: low**.
+- **Optional future enhancements**:
+  * Drag-and-drop node re-parenting
+  * Collaborative editing (WebSocket sync)
+  * Custom node themes/styling per community
+  * Full-text search within summaries (not just node labels)
+- **Mandatory styling improvements applied**: dark mode toggle with Sun/Moon icons, community count badges (rounded-full primary), responsive header labels, projects drawer with icon + badges + timestamps.
+- **Mandatory features added**: multi-project management (save/list/load/delete from IndexedDB), dark mode toggle (next-themes), community child count badges.
