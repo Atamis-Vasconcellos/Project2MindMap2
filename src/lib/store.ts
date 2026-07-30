@@ -117,6 +117,7 @@ interface AppState {
   renameNode: (nodeId: string, newLabel: string) => void;
   deleteNode: (nodeId: string) => void;
   deleteEdge: (parentId: string, childId: string) => void;
+  reparentNode: (nodeId: string, newParentId: string) => void;
   clearEdits: () => void;
   setEdits: (edits: EditLayer) => void;
   undo: () => void;
@@ -308,6 +309,46 @@ export const useStore = create<AppState>()(
             (e) => !(e.parentId === parentId && e.childId === childId)
           );
           return { edits: { ...s.edits, deletedEdges, addedEdges } };
+        }),
+      reparentNode: (nodeId, newParentId) =>
+        set((s) => {
+          // Remove existing tree edge (from M2 or user edges) and add new one.
+          // First, find the old parent: scan addedEdges + M2 contains edges.
+          const state = useStore.getState();
+          if (!state.graph) return {};
+          const effective = applyEdits(state.graph, s.edits);
+          // Find old parent: the node whose tree edge points to nodeId.
+          let oldParentId: string | null = null;
+          // Check user-added edges first.
+          for (const e of s.edits.addedEdges) {
+            if (e.childId === nodeId) {
+              oldParentId = e.parentId;
+              break;
+            }
+          }
+          // If not found, check M2 contains edges.
+          if (!oldParentId) {
+            for (const e of effective.edges) {
+              if (e.to === nodeId && e.relacao === 'contains') {
+                oldParentId = e.from;
+                break;
+              }
+            }
+          }
+          const newAddedEdges = [...s.edits.addedEdges];
+          const newDeletedEdges = new Set(s.edits.deletedEdges);
+          // Remove old user edge if it existed.
+          const oldIdx = newAddedEdges.findIndex(
+            (e) => e.childId === nodeId
+          );
+          if (oldIdx >= 0) newAddedEdges.splice(oldIdx, 1);
+          // Delete old M2 edge if it existed.
+          if (oldParentId && oldParentId !== newParentId) {
+            newDeletedEdges.add([oldParentId, nodeId].sort().join('→'));
+          }
+          // Add new user edge.
+          newAddedEdges.push({ parentId: newParentId, childId: nodeId });
+          return { edits: { ...s.edits, addedEdges: newAddedEdges, deletedEdges: newDeletedEdges } };
         }),
       clearEdits: () => set({ edits: emptyEditLayer() }),
       setEdits: (newEdits) => set({ edits: newEdits }),

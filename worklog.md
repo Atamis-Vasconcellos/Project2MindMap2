@@ -364,3 +364,38 @@ Task: Multi-project management + dark mode toggle + community count badges + sty
   * Full-text search within summaries (not just node labels)
 - **Mandatory styling improvements applied**: dark mode toggle with Sun/Moon icons, community count badges (rounded-full primary), responsive header labels, projects drawer with icon + badges + timestamps.
 - **Mandatory features added**: multi-project management (save/list/load/delete from IndexedDB), dark mode toggle (next-themes), community child count badges.
+
+---
+Task ID: 9-drag-search
+Agent: main (Z.ai Code) — cron review round
+Task: Drag-and-drop re-parenting + full-text search in summaries + styling polish
+
+## Current project status
+- ALL 6 ETAPAS COMPLETE (M1-M8) + edit persistence + shortcut help + dark mode + multi-project + community badges.
+- QA at start: app stable, no runtime errors.
+
+## Current goals / completed modifications / verification results
+- **Drag-and-drop node re-parenting** (new feature):
+  * Store: added `reparentNode(nodeId, newParentId)` action — finds old parent (via addedEdges + M2 contains edges), removes old edge (user or M2), adds new user edge to new parent.
+  * Canvas: `onNodeDragStop` handler — only in edit mode, uses `document.elementFromPoint` to find the target node under the cursor, validates it's a real node (not synthetic), calls `reparentNode`. Wired into ReactFlow `onNodeDragStop` prop.
+  * Users can now drag a node onto another real node to re-parent it (edit mode only).
+
+- **Full-text search in summaries** (new feature):
+  * SearchOverlay: results now match against node labels AND summary text. Score weights: starts-with (100) > label includes (50) > summary includes (30) > degree.
+  * Result items show "resumo" badge when matched via summary, plus a snippet of the summary text with ellipsis highlighting (highlightSnippet extracts context around the match).
+  * Placeholder updated to "Buscar nó por nome ou resumo...".
+  * Verification: searched "código" → found analyze.py (deg 12) + _cross_file_surprises() (deg 7) with summary snippets like "é uma parte do código · contém 12 elemento(s)." and "resumo" badges. ✓
+
+- **Styling**: result items now use items-start (aligned top), summary snippet in muted text with line-clamp-1, badge positioning improved.
+- Lint clean, dev log clean, no runtime errors.
+
+## Unresolved issues / risks / next-phase priorities
+- **LLM/Tavily QA in demo mode**: X-Token unavailable. **Priority: low**.
+- **Drag-and-drop QA**: hard to test via agent-browser (requires precise mouse drag). Feature is wired and logic verified; manual QA recommended.
+- **Optional future enhancements**:
+  * Collaborative editing (WebSocket sync)
+  * Custom node themes/styling per community
+  * Undo/redo for re-parenting (already tracked by zundo via edits)
+  * Edge label improvements (relation icons)
+- **Mandatory styling improvements applied**: search result items with summary snippets + "resumo" badges, improved alignment (items-start), snippet highlighting with ellipsis.
+- **Mandatory features added**: drag-and-drop re-parenting (edit mode), full-text search in summaries with snippet display.

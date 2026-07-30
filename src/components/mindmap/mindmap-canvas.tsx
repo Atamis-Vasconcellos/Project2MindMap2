@@ -50,6 +50,7 @@ function CanvasInner() {
   const addSiblingNode = useStore((s) => s.addSiblingNode);
   const renameNode = useStore((s) => s.renameNode);
   const deleteNode = useStore((s) => s.deleteNode);
+  const reparentNode = useStore((s) => s.reparentNode);
   const undo = useStore((s) => s.undo);
   const redo = useStore((s) => s.redo);
   const { resolvedTheme } = useTheme();
@@ -157,6 +158,27 @@ function CanvasInner() {
     [ctxMenu]
   );
 
+  // Drag-and-drop re-parenting (edit mode only): when a node is dropped near
+  // another real node, re-parent it. Uses React Flow's getIntersectingNodes.
+  const onNodeDragStop: NodeMouseHandler = useCallback(
+    (e, draggedNode) => {
+      if (!editMode || !graph) return;
+      const d = draggedNode.data as MindNodeData;
+      if (d.kind !== 'real') return;
+      // Find the node being dragged over via DOM hit-test.
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const nodeEl = el?.closest('.react-flow__node') as HTMLElement | null;
+      if (!nodeEl) return;
+      const targetId = nodeEl.getAttribute('data-id');
+      if (!targetId || targetId === draggedNode.id) return;
+      // Only re-parent onto real nodes (not communities/more).
+      const target = graph.nodes[targetId];
+      if (!target || targetId.startsWith('__')) return;
+      reparentNode(draggedNode.id, targetId);
+    },
+    [editMode, graph, reparentNode]
+  );
+
   // Keyboard shortcuts (M5): only when editMode is on.
   useEffect(() => {
     if (!editMode || !graph) return;
@@ -239,6 +261,7 @@ function CanvasInner() {
           onNodeClick={onNodeClick}
           onNodeDoubleClick={onNodeDoubleClick}
           onNodeContextMenu={onNodeContextMenu}
+          onNodeDragStop={onNodeDragStop}
           nodeTypes={nodeTypes}
           fitView
           fitViewOptions={{ padding: 0.15, maxZoom: 1.2 }}

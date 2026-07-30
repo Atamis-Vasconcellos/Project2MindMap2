@@ -43,17 +43,26 @@ export function SearchOverlay({ open, onOpenChange }: Props) {
     if (!graph || !query.trim()) return [];
     const q = query.toLowerCase();
     return Object.values(graph.nodes)
-      .filter((n) => n.label.toLowerCase().includes(q) || n.id.toLowerCase().includes(q))
+      .map((n) => {
+        const summary = summaries.get(n.id);
+        const labelMatch = n.label.toLowerCase().includes(q) || n.id.toLowerCase().includes(q);
+        const summaryMatch = summary?.text.toLowerCase().includes(q) ?? false;
+        return {
+          node: n,
+          summary,
+          score:
+            (n.label.toLowerCase().startsWith(q) ? 100 : 0) +
+            (labelMatch ? 50 : 0) +
+            (summaryMatch ? 30 : 0) +
+            n.degree,
+          labelMatch,
+          summaryMatch,
+        };
+      })
+      .filter((r) => r.labelMatch || r.summaryMatch)
       .slice(0, 50)
-      .map((n) => ({
-        node: n,
-        score:
-          (n.label.toLowerCase().startsWith(q) ? 100 : 0) +
-          (n.label.toLowerCase().includes(q) ? 50 : 0) +
-          n.degree,
-      }))
       .sort((a, b) => b.score - a.score);
-  }, [graph, query]);
+  }, [graph, query, summaries]);
 
   const selectResult = (id: string) => {
     openDrawer(id);
@@ -88,9 +97,25 @@ interface BodyProps {
   setQuery: (q: string) => void;
   activeIndex: number;
   setActiveIndex: React.Dispatch<React.SetStateAction<number>>;
-  results: { node: import('@/lib/types').MindNode; score: number }[];
+  results: {
+    node: import('@/lib/types').MindNode;
+    summary?: import('@/lib/summaries').NodeSummary;
+    score: number;
+    labelMatch: boolean;
+    summaryMatch: boolean;
+  }[];
   summaries: Map<string, unknown>;
   onSelect: (id: string) => void;
+}
+
+/** Extract a snippet around the query match, truncating with ellipsis. */
+function highlightSnippet(text: string, query: string): string {
+  const lower = text.toLowerCase();
+  const idx = lower.indexOf(query.toLowerCase());
+  if (idx < 0) return text.slice(0, 80) + (text.length > 80 ? '…' : '');
+  const start = Math.max(0, idx - 30);
+  const end = Math.min(text.length, idx + query.length + 50);
+  return (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
 }
 
 function SearchOverlayBody({
@@ -124,7 +149,7 @@ function SearchOverlayBody({
               onSelect(results[activeIndex].node.id);
             }
           }}
-          placeholder="Buscar nó por nome..."
+          placeholder="Buscar nó por nome ou resumo..."
           className="border-0 focus-visible:ring-0 px-0 h-7"
         />
         <kbd className="hidden sm:inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">
@@ -144,24 +169,35 @@ function SearchOverlayBody({
                 onMouseEnter={() => setActiveIndex(i)}
                 onClick={() => onSelect(r.node.id)}
                 className={cn(
-                  'flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors',
+                  'flex w-full items-start gap-2.5 px-3 py-2 text-left text-sm transition-colors',
                   i === activeIndex ? 'bg-accent' : 'hover:bg-accent/50'
                 )}
               >
                 {r.node.tipo === 'document' || r.node.tipo === 'paper' ? (
-                  <FileText className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <FileText className="h-3.5 w-3.5 text-muted-foreground shrink-0 mt-0.5" />
                 ) : (
-                  <FileCode className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <FileCode className="h-3.5 w-3.5 text-muted-foreground shrink-0 mt-0.5" />
                 )}
-                <span className="truncate flex-1">{r.node.label}</span>
-                {summaries.has(r.node.id) && (
-                  <span className="text-[10px] text-primary">✦</span>
-                )}
-                <Badge variant="outline" className="font-mono text-[9px] shrink-0">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate font-medium">{r.node.label}</span>
+                    {r.summaryMatch && (
+                      <Badge variant="secondary" className="text-[8px] h-3.5 shrink-0">
+                        resumo
+                      </Badge>
+                    )}
+                  </div>
+                  {r.summaryMatch && r.summary && (
+                    <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">
+                      {highlightSnippet(r.summary.text, query)}
+                    </p>
+                  )}
+                </div>
+                <Badge variant="outline" className="font-mono text-[9px] shrink-0 mt-0.5">
                   deg {r.node.degree}
                 </Badge>
                 {i === activeIndex && (
-                  <CornerDownLeft className="h-3 w-3 text-muted-foreground shrink-0" />
+                  <CornerDownLeft className="h-3 w-3 text-muted-foreground shrink-0 mt-1" />
                 )}
               </button>
             ))}
