@@ -9,6 +9,7 @@ import { DiagnosticPanel } from '@/components/diagnostics/diagnostic-panel';
 import { StatsDashboard } from '@/components/diagnostics/stats-dashboard';
 import { ImportDropzone } from '@/components/import/import-dropzone';
 import { GitHubImport } from '@/components/import/github-import';
+import { AutoGenerateCard } from '@/components/import/auto-generate-card';
 import { SettingsSheet } from '@/components/settings/settings-sheet';
 import { MindMapCanvas } from '@/components/mindmap/mindmap-canvas';
 import { ShortcutHelpOverlay, useShortcutHelp } from '@/components/mindmap/shortcut-help';
@@ -331,6 +332,8 @@ export default function Home() {
                 </div>
               </CardContent>
             </Card>
+
+            <AutoGenerateCard />
 
             <ImportDropzone onFiles={handleFiles} loading={loading} />
 

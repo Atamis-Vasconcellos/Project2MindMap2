@@ -12,10 +12,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { Users, FolderTree, GitBranch, ArrowRight, ArrowDown, Expand, Shrink, Sparkles, Search, X, Check, Pencil, Undo2, Redo2, Plus, Trash2, Download, Crosshair } from 'lucide-react';
+import { Users, FolderTree, GitBranch, ArrowRight, ArrowDown, Expand, Shrink, Sparkles, Search, X, Check, Pencil, Undo2, Redo2, Plus, Trash2, Download, Crosshair, MapPin } from 'lucide-react';
 import { BatchSummariesDialog } from './batch-summaries';
 import { SearchOverlay } from './search-overlay';
 import { ExportImportDialog } from './export-import-dialog';
+import { LocateInMapDialog } from './locate-in-map-dialog';
 import { editCount, hasEdits } from '@/lib/edit-layer';
 
 export function Toolbar() {
@@ -42,6 +43,7 @@ export function Toolbar() {
   const [batchOpen, setBatchOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [locateOpen, setLocateOpen] = useState(false);
   const collapsed = useStore((s) => s.collapsed);
   const toggleCollapse = useStore((s) => s.toggleCollapse);
 
@@ -233,6 +235,22 @@ export function Toolbar() {
 
         <Separator orientation="vertical" className="h-6" />
 
+        {/* Locate in map */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => setLocateOpen(true)}
+              className="h-7 gap-1.5"
+            >
+              <MapPin className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Localizar</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Localizar funcionalidade no mapa (mostra o que vem antes/depois)</TooltipContent>
+        </Tooltip>
+
         {/* Search */}
         <Tooltip>
           <TooltipTrigger asChild>
@@ -394,6 +412,7 @@ export function Toolbar() {
       <BatchSummariesDialog open={batchOpen} onOpenChange={setBatchOpen} />
       <SearchOverlay open={searchOpen} onOpenChange={setSearchOpen} />
       <ExportImportDialog open={exportOpen} onOpenChange={setExportOpen} />
+      <LocateInMapDialog open={locateOpen} onOpenChange={setLocateOpen} />
     </TooltipProvider>
   );
 }
