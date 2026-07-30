@@ -12,9 +12,10 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { Users, FolderTree, GitBranch, ArrowRight, ArrowDown, Expand, Shrink, Sparkles, Search, X, Check, Pencil, Undo2, Redo2, Plus, Trash2 } from 'lucide-react';
+import { Users, FolderTree, GitBranch, ArrowRight, ArrowDown, Expand, Shrink, Sparkles, Search, X, Check, Pencil, Undo2, Redo2, Plus, Trash2, Download } from 'lucide-react';
 import { BatchSummariesDialog } from './batch-summaries';
 import { SearchOverlay } from './search-overlay';
+import { ExportImportDialog } from './export-import-dialog';
 import { editCount, hasEdits } from '@/lib/edit-layer';
 
 export function Toolbar() {
@@ -40,6 +41,7 @@ export function Toolbar() {
   const deleteNode = useStore((s) => s.deleteNode);
   const [batchOpen, setBatchOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const collapsed = useStore((s) => s.collapsed);
   const toggleCollapse = useStore((s) => s.toggleCollapse);
 
@@ -242,6 +244,22 @@ export function Toolbar() {
           <TooltipContent>Gerar resumos leigos em lote (M4)</TooltipContent>
         </Tooltip>
 
+        {/* Export/Import */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setExportOpen(true)}
+              className="h-7 gap-1.5"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Exportar</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Exportar/Importar (JSON/OPML/SVG/PNG/Mermaid/Markdown)</TooltipContent>
+        </Tooltip>
+
         <Separator orientation="vertical" className="h-6" />
 
         {/* Edit mode toggle */}
@@ -354,6 +372,7 @@ export function Toolbar() {
 
       <BatchSummariesDialog open={batchOpen} onOpenChange={setBatchOpen} />
       <SearchOverlay open={searchOpen} onOpenChange={setSearchOpen} />
+      <ExportImportDialog open={exportOpen} onOpenChange={setExportOpen} />
     </TooltipProvider>
   );
 }

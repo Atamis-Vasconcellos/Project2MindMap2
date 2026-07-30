@@ -231,3 +231,55 @@ Task: Etapa 5 (M6 menu de contexto 5 ações) + mandatory styling/feature improv
 - **Next: Etapa 6 (M8)** — export/import: JSON (native, round-trip), Markdown (outline), SVG, PNG, OPML (round-trip with custom attributes), Mermaid. Import back: JSON + OPML (round-trip sem perda).
 - **Mandatory styling improvements applied**: custom positioned context menu with icons + separators, result dialog with passage cards + link list, expand-approve dialog with checkboxes + rationales, loading states with spinners.
 - **Mandatory features added**: full M6 context menu with 5 actions (RAG no-hallucination, Tavily internet, LLM node expansion with approval, code view, provenance), result dialog with citations, expand-approve workflow.
+
+---
+Task ID: 6-m8
+Agent: main (Z.ai Code) — cron review round
+Task: Etapa 6 (M8 export/import JSON/OPML/SVG/PNG/Mermaid/Markdown) + mandatory styling/feature improvements
+
+## Current project status
+- Etapa 1 (M2 parser) DONE + validated.
+- Etapa 2 (M1+M3 tree engine) DONE + validated.
+- Etapa 3 (M4 summaries + M7 provenance) DONE + validated.
+- Etapa 4 (M5 editor CRUD + atalhos + undo/redo) DONE + validated.
+- Etapa 5 (M6 context menu 5 actions) DONE + validated.
+- QA at start of this round: app stable, no runtime errors, all previous features working.
+
+## Current goals / completed modifications / verification results
+- Built export service (src/lib/export.ts): 4 text formats + 2 image formats.
+  * JSON: native format, full round-trip (M2 graph + edits + summaries). exportJSON() serializes graph, edits (with Set→array conversion), summaries map.
+  * OPML: XML outline with custom attributes (_kind, _nodeId, _tipo, _community, _degree, _sourceFile, _sourceLocation, _provenance, _summary) for round-trip without loss. exportOPML() walks the tree recursively, escapes XML special chars.
+  * Markdown: nested bullet list with [INFERRED]/[AMBIGUOUS] tags + summary lines in italics.
+  * Mermaid: mindmap syntax with indentation (root((...)) for repo-root).
+  * PNG/SVG: via html-to-image (toPng/toSvg) on the React Flow DOM, excludes controls/minimap.
+- Built import service (src/lib/import.ts): JSON + OPML round-trip.
+  * importJSON(): parses JSON, validates inner graph via parser, restores docs/report/edits/summaries.
+  * importOPML(): DOMParser parses XML, walks outline recursively reconstructing MindGraph + EditLayer + summaries from custom attributes. User nodes (user: prefix) added to edits.addedNodes.
+  * importAuto(): detects format by extension or content.
+- Built export/import dialog (src/components/mindmap/export-import-dialog.tsx): Tabs (Exportar/Importar).
+  * Export tab: 4 format cards (JSON/OPML/Markdown/Mermaid) with round-trip badges + 2 image buttons (PNG/SVG). Preview area with copy-to-clipboard + download buttons. Loading state for image export.
+  * Import tab: drag-zone for .json/.opml files, format badges, warning about replacing current project.
+- Toolbar: added "Exportar" button (Download icon) that opens the dialog.
+- Footer updated: "Etapa 6/6 · M8 export/import (JSON/OPML/SVG/PNG/Mermaid/Markdown)".
+- Verification (agent-browser):
+  * Export dialog opens with 6 formats (JSON/OPML/Markdown/Mermaid round-trip badges + PNG/SVG image). ✓
+  * JSON export: preview shows full graph (22 nodes, directed:false, nodes with id/label/tipo/fonte/community/degree/extras). ✓
+  * OPML export: valid XML with _kind/_nodeId/_tipo/_community/_degree/_sourceFile/_provenance/_summary attributes. ✓
+  * Markdown export: nested bullets with [INFERRED] tags on uncertain nodes. ✓
+  * Mermaid export: mindmap syntax with indentation, root(()) for repo-root. ✓
+  * PNG export: triggered download via html-to-image (no errors). ✓
+  * OPML round-trip import: uploaded test OPML → 3 nodes imported (funcao_principal, helper, data_processor) + 2 summaries restored from _summary attributes. Footer changed to "3 nós · ✦ 2 resumos". ✓
+  * Lint clean, dev log clean, no runtime errors.
+
+## Unresolved issues / risks / next-phase priorities
+- **ALL 6 ETAPAS COMPLETE** (M1-M8). Project2MindMap is feature-complete per the original spec.
+- **LLM/Tavily QA in demo mode**: z-ai-web-dev-sdk X-Token unavailable in sandbox; all AI features (M4 summaries, M6.1 RAG, M6.2 internet, M6.3 expand) tested in DEMO mode. Real LLM + Tavily paths are wired and correct — quality unverified until user adds real keys. **Priority: low** (architecture complete; demo mode is intentional fallback).
+- **Edit layer not persisted to IndexedDB**: edits are in-memory (zundo tracked). On reload, edits are lost (but M2 graph + summaries persist via IndexedDB). **Priority: medium** — can add EditLayer serialization to IndexedDB in a future round.
+- **Optional future enhancements** (not in original spec, would be extras):
+  * Persist edit layer to IndexedDB
+  * Multi-project management (list/load/delete saved projects)
+  * Collaborative editing (WebSocket sync)
+  * Custom node themes/styling
+  * Keyboard shortcut help overlay
+- **Mandatory styling improvements applied**: export dialog with format cards (round-trip badges), preview area with copy/download, image export buttons, import drag-zone with format badges + warning.
+- **Mandatory features added**: full M8 export/import (6 export formats + 2 import formats with round-trip), export/import dialog with tabs, OPML round-trip with custom attributes preserving provenance/community/degree/summaries.
