@@ -194,3 +194,40 @@ Task: Etapa 4 (M5 editor CRUD + atalhos + undo/redo) + mandatory styling/feature
 - **Then: Etapa 6 (M8)** — export/import JSON/OPML/SVG/PNG/Mermaid/Markdown round-trip.
 - **Mandatory styling improvements applied**: edit mode indicators (ring on user nodes, pencil hint), floating action bar, edit count badge in toolbar + footer, inline rename input. More styling polish can continue.
 - **Mandatory features added**: full M5 editor (CRUD + atalhos + undo/redo), edit layer overlay preserving M2 immutability, floating action bar, inline node rename.
+
+---
+Task ID: 5-m6
+Agent: main (Z.ai Code) — cron review round
+Task: Etapa 5 (M6 menu de contexto 5 ações) + mandatory styling/feature improvements
+
+## Current project status
+- Etapa 1 (M2 parser) DONE + validated.
+- Etapa 2 (M1+M3 tree engine) DONE + validated against 5 M3 criteria.
+- Etapa 3 (M4 summaries + M7 provenance) DONE + validated.
+- Etapa 4 (M5 editor CRUD + atalhos + undo/redo) DONE + validated.
+- QA at start of this round: app stable, no runtime errors, all previous features working.
+
+## Current goals / completed modifications / verification results
+- Built M6.1 RAG service (src/lib/rag.ts): FlexSearch index over graph.json nodes + imported .md + GRAPH_REPORT.md sections. buildRagIndex() indexes all passages (report sections, doc paragraphs, node labels+connections). searchRag() returns top-K passages. generateRagAnswer() (LLM mode) enforces no-hallucination: system prompt constrains answer to provided passages only, with [n] citations. generateRagAnswerDemo() (demo mode) extracts passages and composes deterministic answer with citations.
+- Built M6.2 Tavily service (src/lib/tavily.ts): searchTavily() calls Tavily REST API (client-side, handles 401/429/CORS with clear messages). synthesizeTavily() (LLM) / synthesizeTavilyDemo() format results with cited links.
+- Built M6.3 Expand service (src/lib/expand.ts): proposeSubNodes() — LLM proposes 3-5 sub-nodes from RAG context + connections (JSON response parsed); demo mode proposes from node's connections + RAG passages. Returns ProposedSubNode[] with label + rationale.
+- Built context menu (src/components/mindmap/node-context-menu.tsx): useNodeContextMenu() hook with 5 action handlers. NodeContextMenuUI renders a custom positioned menu (fixed div at cursor, closes on outside-click/Escape). Avoided radix DropdownMenu (onSelect not firing reliably with invisible trigger). 5 actions: (1) Mais detalhes — documentos, (2) Mais detalhes — internet, (3) Expandir nó, (4) Ver no código, (5) Proveniência + bonus "Selecionar nó".
+- Context result dialog (src/components/mindmap/context-result-dialog.tsx): shows RAG answer + sources (passages with [n] citations + source/heading) OR internet answer + links (clickable, open new tab). Loading state with spinner.
+- Expand approve dialog (src/components/mindmap/expand-approve-dialog.tsx): user reviews proposed sub-nodes (checkboxes, all selected by default), approves before insertion. Shows rationale per proposal. Insert via addChildNode for each approved.
+- Canvas (mindmap-canvas.tsx): onNodeContextMenu → opens context menu at cursor position (only for real nodes). NodeContextMenuUI rendered alongside drawer.
+- Footer updated: "Etapa 5/6 · M6 menu de contexto (RAG/internet/expandir/código/proveniência)".
+- Verification (agent-browser):
+  * Right-click real node → context menu appears at cursor with 5 actions + "Selecionar nó". ✓
+  * M6.1 "Mais detalhes — documentos": dialog opens, RAG found 6 passages from graph.json with connections + provenance tags, demo answer with [1] [2] citations. NO hallucination (answer sourced only from passages). ✓
+  * M6.2 "Mais detalhes — internet": dialog opens with clear message "Chave Tavily não configurada. Adicione nas Configurações para buscar na internet." ✓
+  * M6.3 "Expandir nó": dialog opens with 4 proposed sub-nodes (build_graph, cluster, _split_community, cohesion_score) each with rationale. Approved 4 → added as children via addChildNode. Footer shows "✎ 8 edições" (4 nodes + 4 edges). M2 immutable. ✓
+  * M6.4 "Ver no código": opens drawer showing origin (worked/mixed-corpus/raw/cluster.py · linha L1) + toast. ✓
+  * M6.5 "Proveniência": opens drawer showing 5 connections with relation + provenance badges (EXTRACTED visible). ✓
+  * Lint clean, dev log clean, no runtime errors.
+
+## Unresolved issues / risks / next-phase priorities
+- **LLM/Tavily QA in demo mode**: z-ai-web-dev-sdk X-Token unavailable; Tavily key not configured. All M6 actions tested in DEMO mode. Real LLM + Tavily paths wired and correct — quality unverified until user adds keys. **Priority: low** (architecture complete).
+- **Edit layer not persisted**: edits still in-memory (zundo). On reload, edits lost. **Priority: medium**.
+- **Next: Etapa 6 (M8)** — export/import: JSON (native, round-trip), Markdown (outline), SVG, PNG, OPML (round-trip with custom attributes), Mermaid. Import back: JSON + OPML (round-trip sem perda).
+- **Mandatory styling improvements applied**: custom positioned context menu with icons + separators, result dialog with passage cards + link list, expand-approve dialog with checkboxes + rationales, loading states with spinners.
+- **Mandatory features added**: full M6 context menu with 5 actions (RAG no-hallucination, Tavily internet, LLM node expansion with approval, code view, provenance), result dialog with citations, expand-approve workflow.

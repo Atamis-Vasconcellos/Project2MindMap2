@@ -329,7 +329,7 @@ export default function Home() {
       <footer className="mt-auto border-t bg-background/80 backdrop-blur">
         <div className="container mx-auto px-4 py-3 text-xs text-muted-foreground flex items-center justify-between">
           <span>
-            Project2MindMap · Etapa 4/6 · M5 editor CRUD + atalhos + undo/redo
+            Project2MindMap · Etapa 5/6 · M6 menu de contexto (RAG/internet/expandir/código/proveniência)
           </span>
           {graph && (
             <span className="font-mono flex items-center gap-3">

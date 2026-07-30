@@ -24,6 +24,7 @@ import { MindNodeView, type MindNodeData } from './mind-node';
 import { Toolbar } from './toolbar';
 import { ProvenanceLegend } from './legend';
 import { NodeDetailDrawer } from './node-detail-drawer';
+import { useNodeContextMenu, NodeContextMenuUI } from './node-context-menu';
 import { useTheme } from 'next-themes';
 
 const nodeTypes = { mind: MindNodeView };
@@ -144,6 +145,18 @@ function CanvasInner() {
     [reroot, editMode]
   );
 
+  // Right-click → context menu (M6).
+  const ctxMenu = useNodeContextMenu();
+  const onNodeContextMenu: NodeMouseHandler = useCallback(
+    (e, node) => {
+      e.preventDefault();
+      const d = node.data as MindNodeData;
+      if (d.kind !== 'real') return;
+      ctxMenu.openMenu(e.clientX, e.clientY, node.id);
+    },
+    [ctxMenu]
+  );
+
   // Keyboard shortcuts (M5): only when editMode is on.
   useEffect(() => {
     if (!editMode || !graph) return;
@@ -225,6 +238,7 @@ function CanvasInner() {
           onEdgesChange={onEdgesChange}
           onNodeClick={onNodeClick}
           onNodeDoubleClick={onNodeDoubleClick}
+          onNodeContextMenu={onNodeContextMenu}
           nodeTypes={nodeTypes}
           fitView
           fitViewOptions={{ padding: 0.15, maxZoom: 1.2 }}
@@ -247,6 +261,7 @@ function CanvasInner() {
         </ReactFlow>
       </div>
       <NodeDetailDrawer />
+      <NodeContextMenuUI ctx={ctxMenu} />
     </div>
   );
 }
