@@ -1,11 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { Github, Loader2, Sparkles, Zap } from 'lucide-react';
+import { Github, Loader2, Sparkles, Zap, Eye, EyeOff, Lock } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { Label } from '@/components/ui/label';
 import { useStore } from '@/lib/store';
 import { parseGraphJson, parseReport } from '@/lib/parser';
 import type { GraphDoc } from '@/lib/types';
@@ -13,10 +13,13 @@ import { toast } from 'sonner';
 
 export function AutoGenerateCard() {
   const [url, setUrl] = useState('');
+  const [token, setToken] = useState('');
+  const [showToken, setShowToken] = useState(false);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState('');
   const setGraph = useStore((s) => s.setGraph);
-  const setSummary = useStore((s) => s.setSummary);
+  const setGraphWithDiff = useStore((s) => s.setGraphWithDiff);
+  const graphDiff = useStore((s) => s.graphDiff);
   const settings = useStore((s) => s.settings);
 
   const handleGenerate = async () => {
@@ -27,13 +30,15 @@ export function AutoGenerateCard() {
     setLoading(true);
     setProgress('Baixando repositório...');
     try {
-      // Call the graphify-runner mini-service via the Next.js API proxy
+      // Use inline token if provided, otherwise fall back to settings PAT
+      const pat = token.trim() || settings.githubPat || undefined;
+
       const res = await fetch('/api/graphify-run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           repoUrl: url.trim(),
-          pat: settings.githubPat || undefined,
+          pat,
         }),
       });
 
@@ -70,10 +75,16 @@ export function AutoGenerateCard() {
         if (report) result.graph.report = parseReport(report.content);
       }
 
-      setGraph(result, data.repoName);
+      setGraphWithDiff(result, data.repoName);
 
+      // Clear the token field after successful generation (security)
+      setToken('');
+
+      const diffSummary = graphDiff
+        ? ` · +${graphDiff.summary.added} -${graphDiff.summary.removed} ~${graphDiff.summary.changed}`
+        : '';
       toast.success('Mapa mental gerado!', {
-        description: `${data.stats.nodeCount} nós · ${data.stats.edgeCount} arestas · ${(data.stats.durationMs / 1000).toFixed(1)}s`,
+        description: `${data.stats.nodeCount} nós · ${data.stats.edgeCount} arestas · ${(data.stats.durationMs / 1000).toFixed(1)}s${diffSummary}`,
       });
     } catch (e) {
       toast.error('Erro', { description: (e as Error).message });
@@ -96,24 +107,60 @@ export function AutoGenerateCard() {
           Gerar mapa mental automaticamente
         </CardTitle>
         <p className="text-sm text-muted-foreground">
-          Indique um repositório GitHub público. O app baixa o código, executa o Graphify
+          Indique um repositório GitHub. O app baixa o código, executa o Graphify
           automaticamente e gera o mapa mental — sem precisar instalar nada.
         </p>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="flex gap-2">
-          <Input
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://github.com/owner/repo"
-            className="font-mono text-xs"
-            onKeyDown={(e) => e.key === 'Enter' && !loading && handleGenerate()}
-            disabled={loading}
-          />
-          <Button onClick={handleGenerate} disabled={loading || !url.trim()} size="sm">
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            <span className="ml-1 hidden sm:inline">{loading ? 'Gerando...' : 'Gerar'}</span>
-          </Button>
+        {/* Repo URL */}
+        <div className="space-y-1.5">
+          <Label className="text-xs text-muted-foreground">URL do repositório</Label>
+          <div className="flex gap-2">
+            <Input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://github.com/owner/repo"
+              className="font-mono text-xs"
+              onKeyDown={(e) => e.key === 'Enter' && !loading && handleGenerate()}
+              disabled={loading}
+            />
+            <Button onClick={handleGenerate} disabled={loading || !url.trim()} size="sm">
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              <span className="ml-1 hidden sm:inline">{loading ? 'Gerando...' : 'Gerar'}</span>
+            </Button>
+          </div>
+        </div>
+
+        {/* Token (optional, for private repos) */}
+        <div className="space-y-1.5">
+          <Label className="text-xs text-muted-foreground flex items-center gap-1">
+            <Lock className="h-3 w-3" />
+            Token de acesso (opcional — para repositórios privados)
+          </Label>
+          <div className="relative">
+            <Input
+              type={showToken ? 'text' : 'password'}
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="ghp_… (não será armazenado em resultados)"
+              className="font-mono text-xs pr-9"
+              disabled={loading}
+              autoComplete="off"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="absolute right-1 top-1 h-7 w-7 p-0"
+              onClick={() => setShowToken((v) => !v)}
+              tabIndex={-1}
+            >
+              {showToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            </Button>
+          </div>
+          <p className="text-[10px] text-muted-foreground">
+            O token é usado apenas para baixar o repositório e nunca aparece em resultados, logs ou armazenamento.
+          </p>
         </div>
 
         {loading && progress && (
@@ -135,11 +182,6 @@ export function AutoGenerateCard() {
               {ex.label}
             </button>
           ))}
-        </div>
-
-        <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-          <Github className="h-3 w-3" />
-          <span>Repositórios públicos não exigem PAT. Privados exigem PAT nas Configurações.</span>
         </div>
       </CardContent>
     </Card>

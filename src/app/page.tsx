@@ -7,6 +7,7 @@ import type { GraphDoc } from '@/lib/types';
 import { getCachedSummaries, getCachedEdits, putCachedEdits, graphHash } from '@/lib/db';
 import { DiagnosticPanel } from '@/components/diagnostics/diagnostic-panel';
 import { StatsDashboard } from '@/components/diagnostics/stats-dashboard';
+import { DiffPanel } from '@/components/mindmap/diff-panel';
 import { ImportDropzone } from '@/components/import/import-dropzone';
 import { GitHubImport } from '@/components/import/github-import';
 import { AutoGenerateCard } from '@/components/import/auto-generate-card';
@@ -18,7 +19,7 @@ import { ThemeToggle } from '@/components/mindmap/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { Brain, Settings, Sparkles, Trash2, Network, FileJson, Keyboard, FolderOpen, BarChart3 } from 'lucide-react';
+import { Brain, Settings, Sparkles, Trash2, Network, FileJson, Keyboard, FolderOpen, BarChart3, GitCompare } from 'lucide-react';
 import { toast } from 'sonner';
 import type { FetchedFile } from '@/lib/github';
 
@@ -50,6 +51,7 @@ export default function Home() {
     );
   });
   const setGraph = useStore((s) => s.setGraph);
+  const setGraphWithDiff = useStore((s) => s.setGraphWithDiff);
   const clearGraph = useStore((s) => s.clearGraph);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
   const setSummary = useStore((s) => s.setSummary);
@@ -58,7 +60,8 @@ export default function Home() {
   const editsRef = useRef(edits);
   editsRef.current = edits;
   const [loading, setLoading] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'mapa' | 'diag' | 'stats'>('mapa');
+  const [activeTab, setActiveTab] = useState<'mapa' | 'diag' | 'stats' | 'diff'>('mapa');
+  const graphDiff = useStore((s) => s.graphDiff);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const shortcutHelp = useShortcutHelp();
 
@@ -238,7 +241,7 @@ export default function Home() {
             result.graph.report = parseReport(docs[0].content);
           }
         }
-        setGraph(result, sampleId);
+        setGraphWithDiff(result, sampleId);
         if (result.ok && result.graph) {
           loadCachedData(result.graph);
           setActiveTab('mapa');
@@ -376,11 +379,20 @@ export default function Home() {
           </div>
         ) : (
           <div className="h-[calc(100vh-7rem)]">
-            <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'mapa' | 'diag' | 'stats')}>
+            <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'mapa' | 'diag' | 'stats' | 'diff')}>
               <TabsList className="mb-2">
                 <TabsTrigger value="mapa" className="gap-1.5">
                   <Network className="h-3.5 w-3.5" />
                   Mapa mental
+                </TabsTrigger>
+                <TabsTrigger value="diff" className="gap-1.5">
+                  <GitCompare className="h-3.5 w-3.5" />
+                  Diff
+                  {graphDiff && (graphDiff.summary.added + graphDiff.summary.removed + graphDiff.summary.changed) > 0 && (
+                    <span className="ml-1 rounded bg-primary/20 px-1 text-[9px] font-mono">
+                      +{graphDiff.summary.added} -{graphDiff.summary.removed} ~{graphDiff.summary.changed}
+                    </span>
+                  )}
                 </TabsTrigger>
                 <TabsTrigger value="stats" className="gap-1.5">
                   <BarChart3 className="h-3.5 w-3.5" />
@@ -391,10 +403,13 @@ export default function Home() {
                   Diagnóstico
                 </TabsTrigger>
               </TabsList>
-              <TabsContent value="mapa" className="h-[calc(100vh-10rem)] mt-0">
-                <div className="h-full rounded-lg border">
+              <TabsContent value="mapa" className="mt-0" style={{ height: 'calc(100vh - 10rem)' }}>
+                <div className="h-full w-full rounded-lg border overflow-hidden">
                   <MindMapCanvas />
                 </div>
+              </TabsContent>
+              <TabsContent value="diff" className="mt-0">
+                <DiffPanel diff={graphDiff} />
               </TabsContent>
               <TabsContent value="stats" className="mt-0">
                 <StatsDashboard />

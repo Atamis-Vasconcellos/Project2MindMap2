@@ -389,11 +389,11 @@ function CanvasInner() {
   );
 
   return (
-    <div className="relative flex h-full w-full flex-col">
-      <div className="p-2">
+    <div className="relative w-full" style={{ height: '100%', minHeight: '500px' }}>
+      <div className="absolute top-0 left-0 right-0 z-10 p-2 bg-card/80 backdrop-blur">
         <Toolbar />
       </div>
-      <div className="relative flex-1">
+      <div className="absolute inset-0" style={{ top: '52px' }}>
         <ReactFlow
           nodes={nodesWithSelection}
           edges={edges}
@@ -414,6 +414,7 @@ function CanvasInner() {
           connectionMode={ConnectionMode.Loose}
           proOptions={{ hideAttribution: true }}
           className="bg-muted/20"
+          style={{ height: '100%', width: '100%' }}
         >
           <Background variant={BackgroundVariant.Dots} gap={16} size={1} className="opacity-40" />
           <Controls className="!bg-card !border !shadow-md" showInteractive={false} />

@@ -13,6 +13,7 @@ import { create } from 'zustand';
 import { temporal } from 'zundo';
 import type { MindGraph, ParseResult } from './types';
 import { emptyEditLayer, nextUserId, applyEdits, type EditLayer } from './edit-layer';
+import { diffGraphs, type GraphDiff } from './diff';
 
 /** App-wide settings (persisted to localStorage). */
 export interface Settings {
@@ -85,6 +86,12 @@ interface AppState {
   /** Whether edit mode is active (enables CRUD + shortcuts). */
   editMode: boolean;
 
+  // --- Diff (commit watch) ---
+  /** Previous graph (before re-generation). Used for diff computation. */
+  previousGraph: MindGraph | null;
+  /** Computed diff between previous and current graph. */
+  graphDiff: import('./diff').GraphDiff | null;
+
   // --- settings ---
   settings: Settings;
   settingsOpen: boolean;
@@ -120,6 +127,9 @@ interface AppState {
   reparentNode: (nodeId: string, newParentId: string) => void;
   clearEdits: () => void;
   setEdits: (edits: EditLayer) => void;
+  /** Set graph and compute diff against the previous one (for commit watch). */
+  setGraphWithDiff: (result: ParseResult, repoName?: string) => void;
+  clearDiff: () => void;
   undo: () => void;
   redo: () => void;
   canUndo: () => boolean;
@@ -151,6 +161,10 @@ export const useStore = create<AppState>()(
       // M5 edit layer
       edits: emptyEditLayer(),
       editMode: false,
+
+      // Diff
+      previousGraph: null,
+      graphDiff: null,
 
       settings: loadSettings(),
       settingsOpen: false,
@@ -352,6 +366,38 @@ export const useStore = create<AppState>()(
         }),
       clearEdits: () => set({ edits: emptyEditLayer() }),
       setEdits: (newEdits) => set({ edits: newEdits }),
+      setGraphWithDiff: (result, repoName) =>
+        set((s) => {
+          if (!result.ok || !result.graph) return { lastParse: result };
+          const graph = result.graph;
+          if (repoName) graph.meta.repoName = repoName;
+          // Compute diff against previous graph (if any)
+          const prev = s.graph;
+          const diff: GraphDiff | null = prev ? diffGraphs(prev, graph) : null;
+          // Initialize collapsed with all communities
+          const collapsed = new Set<string>();
+          const communities = new Set<number>();
+          for (const n of Object.values(graph.nodes)) {
+            if (n.community >= 0) communities.add(n.community);
+          }
+          for (const cid of communities) collapsed.add(`__comm:${cid}__`);
+          return {
+            previousGraph: prev,
+            graph,
+            graphDiff: diff,
+            lastParse: result,
+            collapsed,
+            customRootId: null,
+            hierarchyMode: 'communities' as HierarchyMode,
+            rootMode: 'synthetic' as RootMode,
+            layoutDirection: 'LR' as LayoutDirection,
+            summaries: new Map(),
+            summaryProgress: null,
+            selectedNodeId: null,
+            drawerNodeId: null,
+          };
+        }),
+      clearDiff: () => set({ previousGraph: null, graphDiff: null }),
       undo: () => {
         const temporalState = (useStore as unknown as { temporal: { getState: () => { undo: () => void } } }).temporal;
         temporalState?.getState()?.undo();
