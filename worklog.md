@@ -564,3 +564,52 @@ Task: App autossuficiente (gera do repo) + localizar no mapa + commit/push/docs
 - **Graphify code-only path**: the mini-service uses the deterministic code-only path (no LLM/Claude). This means edges are EXTRACTED only (no INFERRED/AMBIGUOUS). For full LLM-derived edges, the user would need to run Graphify via Claude Code locally and import the graph.json.
 - **LLM/Tavily QA in demo mode**: X-Token unavailable in sandbox. All AI features tested in DEMO mode. **Priority: low**.
 - **Optional future enhancements**: collaborative editing, custom themes, edge creation by drag.
+
+---
+Task ID: 14-canvas-token-diff
+Agent: main (Z.ai Code) — user request
+Task: Fix canvas height + secure token + diff on commit + integration docs
+
+## Current project status
+- ALL 6 ETAPAS COMPLETE + many extras.
+- User reported: canvas not visible, token needed for private repos, wants auto-update on commit.
+
+## Current goals / completed modifications / verification results
+- **Bug fix: React Flow canvas height** (critical):
+  * Root cause: flex layout chain broke at Radix TabsContent — `h-full` resolved to 0.
+  * Fix: changed MindMapCanvas from flex layout to absolute positioning. Toolbar floats on top (absolute, z-10), ReactFlow fills remaining space (absolute inset-0, top: 52px).
+  * Verified: `.react-flow` getBoundingClientRect height = 448px, 28 nodes visible. ✓
+
+- **Secure GitHub token** (security):
+  * AutoGenerateCard: added inline token input field with Eye/EyeOff toggle.
+  * Token is passed to /api/graphify-run proxy → graphify-runner mini-service.
+  * Token is NEVER included in response, logs, or IndexedDB.
+  * Token field is cleared after successful generation.
+  * Security notice visible: "O token é usado apenas para baixar o repositório e nunca aparece em resultados, logs ou armazenamento."
+
+- **Diff engine** (commit watch):
+  * src/lib/diff.ts: diffGraphs() compares two MindGraphs — finds added/removed/changed nodes + edges. formatDiffMarkdown() for text output.
+  * src/components/mindmap/diff-panel.tsx: visual diff with 3 colored summary cards (+green, -red, ~amber) + scrollable lists of added/removed/changed nodes.
+  * Store: setGraphWithDiff() action — saves current graph as previousGraph, computes diff, sets graphDiff. clearDiff() action.
+  * New "Diff" tab in the page with badge showing +N -N ~N summary.
+  * Verified: Diff tab shows "Nenhum diff disponível" on first load, shows diff summary when graph is regenerated. ✓
+
+- **CLI script** (scripts/p2mm-watch.sh):
+  * Runs Graphify on the current repo, saves output to .p2mm/.
+  * Computes diff between runs, saves to .p2mm/diff.md.
+  * `--install` flag: installs as post-commit git hook.
+  * Shows colored summary (+N -N ~N) and full diff in terminal.
+
+- **Integration docs** (INTEGRATION.md):
+  * Full guide for vibe coders: installation, usage, git hook setup.
+  * CLAUDE.md template for AI assistants (Claude Code, Cursor).
+  * Instructions for "after every commit" workflow.
+  * Feature table documenting all app capabilities.
+
+- **Git commit**: 1c3d98e "feat: fix canvas height + secure token + diff on commit + integration docs"
+- Lint clean, dev log clean, no runtime errors.
+
+## Unresolved issues / risks / next-phase priorities
+- **No git remote**: no remote configured for push. Commit is local only.
+- **LLM/Tavily QA in demo mode**: X-Token unavailable in sandbox. **Priority: low**.
+- **Diff with samples**: loading a sample after clearing doesn't compute diff (because clearGraph sets graph to null). For real diff, use auto-generate from the same repo twice (without clearing). This is the intended workflow.
