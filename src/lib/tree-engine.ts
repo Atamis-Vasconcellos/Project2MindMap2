@@ -140,7 +140,22 @@ export function buildTreeView(
   return buildCommunitiesTree(graph, rootMode);
 }
 
-/** COMMUNITIES mode (default). */
+/**
+ * COMMUNITIES mode (default).
+ *
+ * rootMode semantics:
+ *  - 'synthetic': cria um nó sintético `__root__` (rótulo = repoName) como
+ *    pai de todas as comunidades + orphans. Raiz artificial visual.
+ *  - 'forest': cada comunidade (e o ramo "Outros") vira uma raiz independente.
+ *    Sem nó pai comum. Útil para ver cada comunidade isolada.
+ *  - 'real': encontra o GOD NODE GLOBAL (nó real com maior degree em todo o
+ *    grafo, tiebreak label) e o usa como raiz real da árvore. A comunidade
+ *    do god node é expandida inline (seus membros viram filhos diretos do
+ *    god node, sem community node intermediário). Outras comunidades penduram-
+ *    se como community nodes sintéticos filhos do god node. Isso dá uma árvore
+ *    enraizada num nó REAL do código (ponto central do projeto), mantendo a
+ *    organização por comunidades para o resto.
+ */
 function buildCommunitiesTree(graph: MindGraph, rootMode: RootMode): TreeView {
   const adj = buildAdjacency(graph);
   const parent = new Map<string, string | null>();
@@ -150,6 +165,7 @@ function buildCommunitiesTree(graph: MindGraph, rootMode: RootMode): TreeView {
   const rootIds: string[] = [];
 
   const repoLabel = graph.meta.repoName ?? 'Projeto';
+  const allIds = Object.keys(graph.nodes);
 
   // 1. group nodes by community (community < 0 → "no community" bucket -1)
   const byCommunity = new Map<number, string[]>();
@@ -159,8 +175,26 @@ function buildCommunitiesTree(graph: MindGraph, rootMode: RootMode): TreeView {
     byCommunity.get(cid)!.push(n.id);
   }
 
-  // 2. repo root (only in synthetic mode)
+  const noComm = byCommunity.get(-1) ?? [];
+  const realCommunities = [...byCommunity.keys()].filter((c) => c >= 0).sort((a, b) => a - b);
+
+  // 2. root setup per rootMode
   const useSyntheticRoot = rootMode === 'synthetic';
+  const useRealRoot = rootMode === 'real';
+
+  // For 'real' mode: find the global god node (max degree, tiebreak label).
+  // It will be the single root. We also identify its community so we can
+  // expand that community inline (its members become direct children of god).
+  let realGodId: string | null = null;
+  let realGodCommunity: number = -2; // -2 = "not in any real community"
+  if (useRealRoot) {
+    realGodId = godOf(graph, allIds);
+    if (realGodId) {
+      const godNode = graph.nodes[realGodId];
+      realGodCommunity = godNode?.community ?? -2;
+    }
+  }
+
   if (useSyntheticRoot) {
     syntheticNodes.set(ROOT_ID, {
       id: ROOT_ID,
@@ -171,18 +205,37 @@ function buildCommunitiesTree(graph: MindGraph, rootMode: RootMode): TreeView {
     parent.set(ROOT_ID, null);
     children.set(ROOT_ID, []);
     rootIds.push(ROOT_ID);
+  } else if (useRealRoot && realGodId) {
+    // Real root: the god node itself (no synthetic node).
+    parent.set(realGodId, null);
+    children.set(realGodId, []);
+    rootIds.push(realGodId);
   }
+  // forest mode: roots are added per-community below (no global root)
 
-  // 3. orphans branch root (only if there are nodes with no community)
-  const noComm = byCommunity.get(-1) ?? [];
-  // 4. for each real community, create community node + intra-community BFS
-  const realCommunities = [...byCommunity.keys()].filter((c) => c >= 0).sort((a, b) => a - b);
-
+  // 3. for each real community, create community node + attach members
   for (const cid of realCommunities) {
     const members = byCommunity.get(cid)!;
     const god = godOf(graph, members)!;
     const cidStr = commId(cid);
     const communityLabel = graph.nodes[god]?.communityName ?? `Comunidade ${cid}`;
+
+    // In 'real' mode, the community that contains the god node is expanded
+    // INLINE: its members become direct children of the god node (no community
+    // node introduced). Other communities get a synthetic community node.
+    if (useRealRoot && realGodId && cid === realGodCommunity) {
+      // Inline expansion: god is the root, members (except god) are its children.
+      const cmp = neighborCmp(graph);
+      const ordered = members.slice().filter((id) => id !== realGodId).sort(cmp);
+      for (const nid of ordered) {
+        parent.set(nid, realGodId);
+        children.get(realGodId)!.push(nid);
+        children.set(nid, []);
+      }
+      continue; // skip synthetic community node creation
+    }
+
+    // Otherwise: create a synthetic community node.
     syntheticNodes.set(cidStr, {
       id: cidStr,
       label: communityLabel,
@@ -191,12 +244,16 @@ function buildCommunitiesTree(graph: MindGraph, rootMode: RootMode): TreeView {
       representedNodeIds: [],
     });
 
-    // attach community node
+    // attach community node to the appropriate root
     if (useSyntheticRoot) {
       parent.set(cidStr, ROOT_ID);
       children.get(ROOT_ID)!.push(cidStr);
+    } else if (useRealRoot && realGodId) {
+      // In 'real' mode, other communities hang under the god node.
+      parent.set(cidStr, realGodId);
+      children.get(realGodId)!.push(cidStr);
     } else {
-      // forest mode: community node is a root
+      // forest mode: community node is a root on its own
       parent.set(cidStr, null);
       rootIds.push(cidStr);
     }
@@ -205,8 +262,6 @@ function buildCommunitiesTree(graph: MindGraph, rootMode: RootMode): TreeView {
     // Flat layout: ALL community members are direct children of the community
     // node, ordered by degree desc → tipo → label (god first). This makes the
     // top-K progressive disclosure meaningful at the community level.
-    // Intra-community graph edges become cross-links (visual, not tree edges),
-    // so cycles never produce tree loops.
     const cmp = neighborCmp(graph);
     const ordered = members.slice().sort(cmp);
     for (const nid of ordered) {
@@ -237,7 +292,7 @@ function buildCommunitiesTree(graph: MindGraph, rootMode: RootMode): TreeView {
     }
   }
 
-  // 6. orphans: nodes with no community (-1) go under an "Outros" branch
+  // 4. orphans: nodes with no community (-1) go under an "Outros" branch
   const orphans: string[] = [];
   if (noComm.length > 0) {
     syntheticNodes.set(ORPHANS_ID, {
@@ -249,6 +304,9 @@ function buildCommunitiesTree(graph: MindGraph, rootMode: RootMode): TreeView {
     if (useSyntheticRoot) {
       parent.set(ORPHANS_ID, ROOT_ID);
       children.get(ROOT_ID)!.push(ORPHANS_ID);
+    } else if (useRealRoot && realGodId) {
+      parent.set(ORPHANS_ID, realGodId);
+      children.get(realGodId)!.push(ORPHANS_ID);
     } else {
       parent.set(ORPHANS_ID, null);
       rootIds.push(ORPHANS_ID);
@@ -278,13 +336,41 @@ function buildModulesTree(graph: MindGraph, rootMode: RootMode): TreeView {
   const crossLinkSet = new Set<string>();
 
   const repoLabel = graph.meta.repoName ?? 'Projeto';
-  const useSyntheticRoot = rootMode === 'synthetic' || rootMode === 'real';
+  const allIds = Object.keys(graph.nodes);
+
+  // rootMode in modules mode:
+  //  - 'synthetic': cria `__root__` sintético como pai de todos os dirs top-level.
+  //  - 'forest': dirs top-level são raízes independentes (sem `__root__`).
+  //  - 'real': encontra o GOD NODE GLOBAL e usa o DIR que o contém como raiz
+  //    (todos os outros dirs top-level penduram-se a esse dir "âncora"). Se o
+  //    god node não tiver source_file, cai para 'forest'.
+  const useSyntheticRoot = rootMode === 'synthetic';
+  let realAnchorDirId: string | null = null;
+  if (rootMode === 'real') {
+    const godId = godOf(graph, allIds);
+    if (godId) {
+      const godNode = graph.nodes[godId];
+      const path = godNode?.fonte.arquivo || '';
+      const segs = path.split('/').filter(Boolean);
+      if (segs.length > 1) {
+        // god node is inside a dir; that top-level dir becomes the anchor.
+        const topSeg = segs[0];
+        realAnchorDirId = `__dir:${topSeg}__`;
+      } else if (segs.length === 1) {
+        // god node is at the root of the repo (file directly in /).
+        // No dir to anchor on — fall back to forest behavior.
+        realAnchorDirId = null;
+      }
+    }
+  }
+
   if (useSyntheticRoot) {
     syntheticNodes.set(ROOT_ID, { id: ROOT_ID, label: repoLabel, kind: 'repo-root', representedNodeIds: [] });
     parent.set(ROOT_ID, null);
     children.set(ROOT_ID, []);
     rootIds.push(ROOT_ID);
   }
+  // 'forest' and 'real' (without anchor) add roots per top-level dir below.
 
   // dir node id = "__dir:<encoded path>__"
   const dirId = (path: string) => `__dir:${path}__`;
@@ -294,10 +380,80 @@ function buildModulesTree(graph: MindGraph, rootMode: RootMode): TreeView {
   };
 
   // ensure a directory chain exists, return the deepest dir id
+  // In 'synthetic' mode: top-level dirs hang under ROOT_ID.
+  // In 'real' mode with anchor: top-level dirs (including the anchor itself)
+  //   hang under the anchor dir; the anchor is the only root.
+  // In 'forest' mode (or 'real' without anchor): each top-level dir is its
+  //   own root (parent = null).
   const ensureDirChain = (segments: string[]): string => {
-    let current = ROOT_ID;
+    let current: string | null;
     let acc = '';
-    for (const seg of segments) {
+
+    if (useSyntheticRoot) {
+      current = ROOT_ID;
+    } else if (rootMode === 'real' && realAnchorDirId) {
+      // 'real' mode: the anchor dir is the root. If this chain's first segment
+      // matches the anchor, we start from the anchor. Otherwise, we attach
+      // this top-level dir under the anchor.
+      if (segments.length === 0) {
+        // node directly in repo root — attach to anchor
+        current = realAnchorDirId;
+        if (!syntheticNodes.has(realAnchorDirId)) {
+          // create anchor dir node (lazy) — it represents the god node's dir
+          const anchorLabel = realAnchorDirId.replace(/^__dir:(.+)__$/, '$1').split('/').pop()!;
+          syntheticNodes.set(realAnchorDirId, {
+            id: realAnchorDirId,
+            label: anchorLabel,
+            kind: 'repo-root',
+            representedNodeIds: [],
+          });
+          parent.set(realAnchorDirId, null);
+          children.set(realAnchorDirId, []);
+          rootIds.push(realAnchorDirId);
+        }
+      } else {
+        const topSeg = segments[0];
+        const topDid = dirId(topSeg);
+        if (topDid === realAnchorDirId) {
+          // chain starts at the anchor; ensure anchor exists then descend.
+          current = ensureAnchorAndDescend(segments);
+          return current;
+        } else {
+          // different top-level dir — attach under the anchor.
+          if (!syntheticNodes.has(topDid)) {
+            syntheticNodes.set(topDid, {
+              id: topDid,
+              label: topSeg,
+              kind: 'community',
+              representedNodeIds: [],
+            });
+            // ensure anchor exists
+            if (!syntheticNodes.has(realAnchorDirId)) {
+              const anchorLabel = realAnchorDirId.replace(/^__dir:(.+)__$/, '$1').split('/').pop()!;
+              syntheticNodes.set(realAnchorDirId, {
+                id: realAnchorDirId,
+                label: anchorLabel,
+                kind: 'repo-root',
+                representedNodeIds: [],
+              });
+              parent.set(realAnchorDirId, null);
+              children.set(realAnchorDirId, []);
+              rootIds.push(realAnchorDirId);
+            }
+            parent.set(topDid, realAnchorDirId);
+            children.get(realAnchorDirId)!.push(topDid);
+            children.set(topDid, []);
+          }
+          current = topDid;
+        }
+      }
+    } else {
+      // 'forest' mode: top-level dirs are roots. We'll set current inside the loop.
+      current = null;
+    }
+
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
       acc = acc ? `${acc}/${seg}` : seg;
       const did = dirId(acc);
       if (!syntheticNodes.has(did)) {
@@ -305,6 +461,53 @@ function buildModulesTree(graph: MindGraph, rootMode: RootMode): TreeView {
           id: did,
           label: seg,
           kind: 'community', // reuse 'community' kind styling for dir nodes
+          representedNodeIds: [],
+        });
+        if (current === null) {
+          // top-level dir in 'forest' mode → root
+          parent.set(did, null);
+          rootIds.push(did);
+        } else {
+          parent.set(did, current);
+          if (!children.has(current)) children.set(current, []);
+          children.get(current)!.push(did);
+        }
+        children.set(did, []);
+      }
+      current = did;
+    }
+    // If segments was empty and we're in forest mode, current is still null —
+    // attach node directly as a root (handled by caller).
+    return current ?? ROOT_ID;
+  };
+
+  // Helper for 'real' mode: ensure anchor exists and descend the given chain
+  // (whose first segment is the anchor itself).
+  const ensureAnchorAndDescend = (segments: string[]): string => {
+    if (!realAnchorDirId) return ROOT_ID;
+    if (!syntheticNodes.has(realAnchorDirId)) {
+      const anchorLabel = segments[0];
+      syntheticNodes.set(realAnchorDirId, {
+        id: realAnchorDirId,
+        label: anchorLabel,
+        kind: 'repo-root',
+        representedNodeIds: [],
+      });
+      parent.set(realAnchorDirId, null);
+      children.set(realAnchorDirId, []);
+      rootIds.push(realAnchorDirId);
+    }
+    let current = realAnchorDirId;
+    let acc = segments[0];
+    for (let i = 1; i < segments.length; i++) {
+      const seg = segments[i];
+      acc = `${acc}/${seg}`;
+      const did = dirId(acc);
+      if (!syntheticNodes.has(did)) {
+        syntheticNodes.set(did, {
+          id: did,
+          label: seg,
+          kind: 'community',
           representedNodeIds: [],
         });
         parent.set(did, current);
@@ -324,6 +527,15 @@ function buildModulesTree(graph: MindGraph, rootMode: RootMode): TreeView {
     // file leaf = last segment; dir = all but last
     const dirSegs = segs.length > 0 ? segs.slice(0, -1) : [];
     const parentId = ensureDirChain(dirSegs);
+    // In 'forest' mode with empty dirSegs, ensureDirChain may return ROOT_ID
+    // (which doesn't exist). In that case, the node itself becomes a root.
+    if (parentId === ROOT_ID && !useSyntheticRoot && !(rootMode === 'real' && realAnchorDirId && syntheticNodes.has(realAnchorDirId))) {
+      // forest mode with no dir: node is its own root
+      parent.set(node.id, null);
+      rootIds.push(node.id);
+      children.set(node.id, []);
+      continue;
+    }
     parent.set(node.id, parentId);
     if (!children.has(parentId)) children.set(parentId, []);
     children.get(parentId)!.push(node.id);
@@ -363,13 +575,22 @@ function buildModulesTree(graph: MindGraph, rootMode: RootMode): TreeView {
   return { parent, children, crossLinks, orphans, syntheticNodes, rootIds, allNodeIds };
 }
 
-/** BFS mode: full-graph BFS from customRootId (or global god node). */
+/** BFS mode: full-graph BFS from customRootId (or global god node).
+ *
+ * Note on rootMode: BFS mode already uses a REAL node as root (either the
+ * user-selected `customRootId` or, by default, the global god node). So
+ * 'synthetic' / 'forest' / 'real' are not meaningfully distinct here —
+ * the root is always real. `customRootId` (from reroot()) takes precedence.
+ * We accept rootMode only for API symmetry; it is currently unused.
+ */
 function buildBfsModeTree(graph: MindGraph, customRootId: string | null): TreeView {
   const adj = buildAdjacency(graph);
   const allIds = Object.keys(graph.nodes);
   if (allIds.length === 0) {
     return emptyView();
   }
+  // Default root = global god node (max degree, tiebreak label). This matches
+  // rootMode 'real' semantics: a real node is the root.
   const root = customRootId && graph.nodes[customRootId] ? customRootId : godOf(graph, allIds)!;
 
   const fullSet = new Set(allIds);
