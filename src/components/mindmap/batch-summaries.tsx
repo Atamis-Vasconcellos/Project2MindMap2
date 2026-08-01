@@ -28,7 +28,6 @@ interface Props {
 
 export function BatchSummariesDialog({ open, onOpenChange, nodeIds }: Props) {
   const graph = useStore((s) => s.graph);
-  const settings = useStore((s) => s.settings);
   const summaries = useStore((s) => s.summaries);
   const setSummary = useStore((s) => s.setSummary);
   const summaryProgress = useStore((s) => s.summaryProgress);
@@ -75,7 +74,7 @@ export function BatchSummariesDialog({ open, onOpenChange, nodeIds }: Props) {
       while (cursor < pending.length) {
         const id = pending[cursor++];
         try {
-          const s = await generateSummary(graph, id, settings);
+          const s = await generateSummary(graph, id);
           setSummary(id, s);
           await putCachedSummary(hash, s).catch(() => {});
         } catch {
@@ -89,7 +88,7 @@ export function BatchSummariesDialog({ open, onOpenChange, nodeIds }: Props) {
     setSummaryProgress({ done: pending.length, total: pending.length, running: false });
     setRunning(false);
     toast.success(`${pending.length} resumos gerados`, {
-      description: settings.llmApiKey ? 'via LLM' : 'modo demo (sem chave configurada)',
+      description: 'Processados via rota de IA do servidor (LLM se configurado, demo caso contrário)',
     });
   };
 
@@ -103,9 +102,8 @@ export function BatchSummariesDialog({ open, onOpenChange, nodeIds }: Props) {
           </DialogTitle>
           <DialogDescription>
             Gera uma explicação de 1-2 frases (sem jargão) para cada nó do grafo.
-            {settings.llmApiKey
-              ? ' Usará o LLM configurado.'
-              : ' Sem chave LLM: usa modo demo (heurística local).'}
+            O modo (LLM real ou demo) é decidido pelo servidor com base nas
+            variáveis de ambiente configuradas.
           </DialogDescription>
         </DialogHeader>
 
@@ -147,16 +145,15 @@ export function BatchSummariesDialog({ open, onOpenChange, nodeIds }: Props) {
             </div>
           )}
 
-          {!settings.llmApiKey && (
-            <div className="flex items-start gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-[11px] text-amber-700 dark:text-amber-400">
+          <div className="flex items-start gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/5 p-2.5 text-[11px] text-blue-700 dark:text-blue-400">
               <AlertCircle className="h-3 w-3 mt-0.5 shrink-0" />
               <span>
-                Sem chave LLM nas configurações. Os resumos serão gerados em <strong>modo demo</strong>{' '}
-                (heurística local baseada no contexto do nó). Para resumos de qualidade, configure uma
-                chave OpenAI-compatível.
+                O modo usado (LLM ou demo) depende da configuração do servidor.
+                Se <code className="font-mono text-[10px]">LLM_API_KEY</code>{' '}
+                estiver configurada, o servidor usará o LLM; caso contrário,
+                usará o modo demo (heurística local baseada no contexto do nó).
               </span>
             </div>
-          )}
 
           {cachedCount === targetIds.length && targetIds.length > 0 && (
             <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5 text-[11px] text-emerald-700 dark:text-emerald-400">

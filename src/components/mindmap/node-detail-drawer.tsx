@@ -37,7 +37,6 @@ export function NodeDetailDrawer() {
   const nodeId = useStore((s) => s.drawerNodeId);
   const graph = useStore((s) => s.graph);
   const summaries = useStore((s) => s.summaries);
-  const settings = useStore((s) => s.settings);
   const setSummary = useStore((s) => s.setSummary);
   const openDrawer = useStore((s) => s.openDrawer);
   const [generating, setGenerating] = useState(false);
@@ -53,7 +52,7 @@ export function NodeDetailDrawer() {
     setGenerating(true);
     (async () => {
       try {
-        const s = await generateSummary(graph, nodeId, settings);
+        const s = await generateSummary(graph, nodeId);
         if (cancelled) return;
         setSummary(nodeId, s);
         const hash = graphHash(graph);
@@ -67,7 +66,7 @@ export function NodeDetailDrawer() {
     return () => {
       cancelled = true;
     };
-  }, [node, nodeId, graph, summary, generating, settings, setSummary]);
+  }, [node, nodeId, graph, summary, generating, setSummary]);
 
   const connections = node && graph
     ? graph.edges.filter((e) => e.from === node.id || e.to === node.id)
@@ -81,7 +80,7 @@ export function NodeDetailDrawer() {
     if (!graph || !nodeId) return;
     setGenerating(true);
     try {
-      const s = await generateSummary(graph, nodeId, settings);
+      const s = await generateSummary(graph, nodeId);
       setSummary(nodeId, s);
       const hash = graphHash(graph);
       await putCachedSummary(hash, s).catch(() => {});
@@ -152,7 +151,7 @@ export function NodeDetailDrawer() {
               {generating ? (
                 <div className="flex items-center gap-2 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Gerando resumo{settings.llmApiKey ? ' via LLM' : ' (modo demo)'}...
+                  Gerando resumo...
                 </div>
               ) : summary ? (
                 <div className="space-y-2">

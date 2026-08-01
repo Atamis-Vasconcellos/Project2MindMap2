@@ -18,7 +18,7 @@ import {
   generateRagAnswerDemo,
   type RagPassage,
 } from '@/lib/rag';
-import { searchTavily, synthesizeTavily, synthesizeTavilyDemo } from '@/lib/tavily';
+import { searchTavily, synthesizeTavilyDemo } from '@/lib/tavily';
 import { proposeSubNodes, type ProposedSubNode } from '@/lib/expand';
 import { ContextResultDialog } from './context-result-dialog';
 import { ExpandApproveDialog } from './expand-approve-dialog';
@@ -64,7 +64,6 @@ export function useNodeContextMenu() {
 
   const graph = useStore((s) => s.graph);
   const edits = useStore((s) => s.edits);
-  const settings = useStore((s) => s.settings);
   const addChildNode = useStore((s) => s.addChildNode);
   const openDrawer = useStore((s) => s.openDrawer);
   const setSelectedNode = useStore((s) => s.setSelectedNode);
@@ -92,10 +91,14 @@ export function useNodeContextMenu() {
     try {
       const { index, passages } = buildRagIndex(effectiveGraph);
       const results = searchRag(index, passages, node.label, 8);
-      const hasKey = settings.llmApiKey.trim().length > 0;
-      const answer = hasKey
-        ? await generateRagAnswer(node.label, results, settings)
-        : generateRagAnswerDemo(node.label, results);
+      let answer: string;
+      try {
+        const res = await generateRagAnswer(node.label, results);
+        answer = res.answer;
+      } catch {
+        // Route unreachable — local demo fallback.
+        answer = generateRagAnswerDemo(node.label, results);
+      }
       setResultDialog({
         open: true,
         title: `Detalhes — documentos: ${node.label}`,
@@ -109,9 +112,9 @@ export function useNodeContextMenu() {
         content: `Erro: ${(e as Error).message}`,
       });
     }
-  }, [effectiveGraph, menu.nodeId, settings, closeMenu]);
+  }, [effectiveGraph, menu.nodeId, closeMenu]);
 
-  // M6.2 — Mais detalhes: internet (Tavily + LLM)
+  // M6.2 — Mais detalhes: internet (Tavily + LLM, server-side)
   const handleInternetDetails = useCallback(async () => {
     closeMenu();
     if (!effectiveGraph || !menu.nodeId) return;
@@ -125,7 +128,7 @@ export function useNodeContextMenu() {
     });
     try {
       const query = `${node.label} ${effectiveGraph.meta.repoName ?? ''} programação`;
-      const tavilyRes = await searchTavily(query, settings, 5);
+      const tavilyRes = await searchTavily(query, 5);
       if (tavilyRes.error) {
         setResultDialog({
           open: true,
@@ -134,10 +137,9 @@ export function useNodeContextMenu() {
         });
         return;
       }
-      const hasKey = settings.llmApiKey.trim().length > 0;
-      const answer = hasKey
-        ? await synthesizeTavily(query, tavilyRes.results, settings)
-        : synthesizeTavilyDemo(query, tavilyRes.results);
+      // `answer` is present only if the server has both Tavily + LLM keys.
+      // Otherwise fall back to the client-side demo formatter.
+      const answer = tavilyRes.answer ?? synthesizeTavilyDemo(query, tavilyRes.results);
       setResultDialog({
         open: true,
         title: `Detalhes — internet: ${node.label}`,
@@ -151,7 +153,7 @@ export function useNodeContextMenu() {
         content: `Erro: ${(e as Error).message}`,
       });
     }
-  }, [effectiveGraph, menu.nodeId, settings, closeMenu]);
+  }, [effectiveGraph, menu.nodeId, closeMenu]);
 
   // M6.3 — Expandir nó
   const handleExpandNode = useCallback(async () => {
@@ -159,7 +161,7 @@ export function useNodeContextMenu() {
     if (!effectiveGraph || !menu.nodeId) return;
     setExpandDialog({ open: true, proposals: [], nodeId: menu.nodeId, loading: true });
     try {
-      const result = await proposeSubNodes(effectiveGraph, menu.nodeId, settings);
+      const result = await proposeSubNodes(effectiveGraph, menu.nodeId);
       setExpandDialog({
         open: true,
         proposals: result.subNodes,
@@ -170,7 +172,7 @@ export function useNodeContextMenu() {
       toast.error('Erro ao propor sub-nós', { description: (e as Error).message });
       setExpandDialog({ open: false, proposals: [], nodeId: null, loading: false });
     }
-  }, [effectiveGraph, menu.nodeId, settings, closeMenu]);
+  }, [effectiveGraph, menu.nodeId, closeMenu]);
 
   // M6.4 — Ver no código
   const handleViewInCode = useCallback(() => {

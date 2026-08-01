@@ -15,20 +15,19 @@ import type { MindGraph, ParseResult } from './types';
 import { emptyEditLayer, nextUserId, applyEdits, type EditLayer } from './edit-layer';
 import { diffGraphs, type GraphDiff } from './diff';
 
-/** App-wide settings (persisted to localStorage). */
+/**
+ * App-wide settings (persisted to localStorage).
+ *
+ * NOTE: LLM and Tavily API keys are NO LONGER stored here. They live only on
+ * the server (process.env.LLM_API_KEY / TAVILY_API_KEY) and are accessed via
+ * the /api/ai/* routes. Only the GitHub PAT remains client-side (per-user,
+ * used for direct fetches of private repo .md files).
+ */
 export interface Settings {
-  llmBaseUrl: string;
-  llmApiKey: string;
-  llmModel: string;
-  tavilyApiKey: string;
   githubPat: string;
 }
 
 const DEFAULT_SETTINGS: Settings = {
-  llmBaseUrl: 'https://api.openai.com/v1',
-  llmApiKey: '',
-  llmModel: 'gpt-4o-mini',
-  tavilyApiKey: '',
   githubPat: '',
 };
 

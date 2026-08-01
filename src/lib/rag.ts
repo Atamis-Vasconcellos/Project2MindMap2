@@ -5,13 +5,17 @@
  * GRAPH_REPORT.md sections + graph.json node labels). Uses FlexSearch (lexical,
  * ~5KB) — no embeddings needed. Sufficient for dozens of .md files.
  *
+ * The RETRIEVAL (FlexSearch index build + search) runs client-side because
+ * FlexSearch is tiny and the docs are already in the browser. Only the LLM
+ * SYNTHESIS is delegated to /api/ai/rag (server-side) so the API key stays on
+ * the server.
+ *
  * Guarantees NO hallucination: the LLM is constrained to answer ONLY from the
  * retrieved passages, with citations. If no passages found, says so explicitly.
  */
 
 import FlexSearch from 'flexsearch';
 import type { MindGraph } from './types';
-import type { Settings } from './store';
 
 export interface RagPassage {
   source: string; // filename or "graph.json"
@@ -159,55 +163,42 @@ export function buildRagContext(passages: RagPassage[], maxChars = 3000): string
   return ctx;
 }
 
-/** REAL mode: call LLM with RAG context, enforcing answer-from-sources-only. */
+/**
+ * REAL mode: call the server-side /api/ai/rag route (LLM key stays server-side).
+ * The route decides LLM vs demo based on whether LLM_API_KEY is configured.
+ * Returns `{ answer, source }`.
+ */
 export async function generateRagAnswer(
   query: string,
-  passages: RagPassage[],
-  settings: Settings
-): Promise<string> {
-  const ctx = buildRagContext(passages);
-  const system = `Você é um assistente que responde perguntas sobre um grafo de código APENAS com base nos documentos fornecidos.
-Regras estritas:
-- Responda SOMENTE usando as passagens fornecidas como contexto.
-- Se a informação não estiver nas passagens, diga "Não encontrei essa informação nos documentos importados."
-- Cite as fontes usando [número] correspondente às passagens.
-- Não invente informações. Não use conhecimento externo.
-- Responda em português, em linguagem acessível.`;
-  const res = await fetch(`${settings.llmBaseUrl.replace(/\/$/, '')}/chat/completions`, {
+  passages: RagPassage[]
+): Promise<{ answer: string; source: 'llm' | 'demo' }> {
+  const res = await fetch('/api/ai/rag', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${settings.llmApiKey}`,
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: settings.llmModel,
-      messages: [
-        { role: 'system', content: system },
-        {
-          role: 'user',
-          content: `Pergunta: ${query}\n\nPassagens de contexto:\n${ctx}`,
-        },
-      ],
-      temperature: 0.2,
-      max_tokens: 400,
+      query,
+      passages: passages.map((p) => ({
+        source: p.source,
+        heading: p.heading,
+        text: p.text,
+      })),
     }),
   });
   if (!res.ok) {
-    throw new Error(`LLM HTTP ${res.status}`);
+    throw new Error(`RAG API HTTP ${res.status}`);
   }
-  const data = await res.json();
-  return data.choices?.[0]?.message?.content?.trim() ?? '';
+  return (await res.json()) as { answer: string; source: 'llm' | 'demo' };
 }
 
-/** DEMO mode: extract relevant passages and compose a deterministic answer. */
+/** DEMO mode (client-side fallback when the route is unreachable). */
 export function generateRagAnswerDemo(query: string, passages: RagPassage[]): string {
   if (passages.length === 0) {
     return 'Não encontrei essa informação nos documentos importados.';
   }
-  let answer = `Com base nos documentos importados, encontrei ${passages.length} passagem(ões) relevante(s):\n\n`;
+  let answer = `Com base nos documentos importados, encontrei ${passages.length} passagem(ens) relevante(s):\n\n`;
   for (let i = 0; i < Math.min(passages.length, 4); i++) {
     const p = passages[i];
     answer += `[${i + 1}] ${p.source}${p.heading ? ` — "${p.heading}"` : ''}: ${p.text.slice(0, 200)}...\n\n`;
   }
-  return answer + '\n(Modo demo — para uma síntese via LLM, configure uma chave API.)';
+  return answer + '\n(Modo demo — para uma síntese via LLM, configure LLM_API_KEY no servidor.)';
 }

@@ -4,13 +4,17 @@
  * LLM proposes sub-nodes based on the node's context + imported docs.
  * User approves the list before insertion (per M6 spec).
  *
- * In DEMO mode (no LLM key), proposes sub-nodes from the node's connections
- * and RAG passages — deterministic, no hallucination.
+ * The server-side /api/ai/expand route decides LLM vs demo based on whether
+ * LLM_API_KEY is configured. The client passes the node's structural context
+ * (label, tipo, community, connections, ragPassages) so the server can build
+ * both the LLM prompt and the demo fallback.
+ *
+ * In DEMO mode (no LLM key, or API route unreachable), proposes sub-nodes from
+ * the node's connections and RAG passages — deterministic, no hallucination.
  */
 
 import type { MindGraph, MindNode } from './types';
-import type { Settings } from './store';
-import { buildRagIndex, searchRag } from './rag';
+import { buildRagIndex, searchRag, type RagPassage } from './rag';
 
 export interface ProposedSubNode {
   label: string;
@@ -22,36 +26,30 @@ export interface ExpandResult {
   source: 'llm' | 'demo';
 }
 
-/** Propose sub-nodes for a node using LLM or demo heuristic. */
+/** Propose sub-nodes for a node via the /api/ai/expand route. */
 export async function proposeSubNodes(
   graph: MindGraph,
-  nodeId: string,
-  settings: Settings
+  nodeId: string
 ): Promise<ExpandResult> {
   const node = graph.nodes[nodeId];
   if (!node) return { subNodes: [], source: 'demo' };
 
-  if (settings.llmApiKey.trim()) {
-    try {
-      return await proposeWithLLM(graph, node, settings);
-    } catch {
-      return { subNodes: proposeDemo(graph, node), source: 'demo' };
-    }
+  try {
+    return await proposeWithLLM(graph, node);
+  } catch {
+    // Network / route error → local demo fallback.
+    return { subNodes: proposeDemo(graph, node), source: 'demo' };
   }
-  return { subNodes: proposeDemo(graph, node), source: 'demo' };
 }
 
+/** Call the server-side /api/ai/expand route (LLM key stays server-side). */
 async function proposeWithLLM(
   graph: MindGraph,
-  node: MindNode,
-  settings: Settings
+  node: MindNode
 ): Promise<ExpandResult> {
-  // Build context from RAG
+  // Build context from RAG (client-side FlexSearch).
   const { index, passages } = buildRagIndex(graph);
   const ragResults = searchRag(index, passages, node.label, 5);
-  const ctx = ragResults
-    .map((r, i) => `[${i + 1}] ${r.source}: ${r.text.slice(0, 300)}`)
-    .join('\n\n');
 
   const edges = graph.edges.filter((e) => e.from === node.id || e.to === node.id);
   const connections = edges
@@ -59,66 +57,31 @@ async function proposeWithLLM(
     .map((e) => {
       const other = e.from === node.id ? e.to : e.from;
       return graph.nodes[other]?.label ?? other;
-    })
-    .join(', ');
+    });
 
-  const system = `Você é um educador que propõe sub-temas para um mapa mental.
-Regras:
-- Proponha 3-5 sub-nós (sub-temas) relacionados ao nó dado.
-- Baseie-se SOMENTE no contexto fornecido (documentos + conexões).
-- Cada sub-nó deve ter um rótulo curto (2-5 palavras) e uma justificativa.
-- Responda em JSON: {"subNodes": [{"label": "...", "rationale": "..."}]}`;
-  const user = `Nó: ${node.label} (${node.tipo}, comunidade ${node.community})
-Conexões: ${connections}
-
-Contexto dos documentos:
-${ctx}
-
-Proponha 3-5 sub-nós para expandir este nó no mapa mental.`;
-
-  const res = await fetch(`${settings.llmBaseUrl.replace(/\/$/, '')}/chat/completions`, {
+  const res = await fetch('/api/ai/expand', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${settings.llmApiKey}`,
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: settings.llmModel,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-      temperature: 0.4,
-      max_tokens: 400,
+      label: node.label,
+      tipo: node.tipo,
+      community: node.community,
+      connections,
+      ragPassages: ragResults.map((r: RagPassage) => ({
+        source: r.source,
+        heading: r.heading,
+        text: r.text,
+      })),
     }),
   });
-  if (!res.ok) throw new Error(`LLM HTTP ${res.status}`);
-  const data = await res.json();
-  const content = data.choices?.[0]?.message?.content?.trim() ?? '';
-  // Parse JSON (handle markdown code fences)
-  const jsonMatch = /\{[\s\S]*\}/.exec(content);
-  if (jsonMatch) {
-    try {
-      const parsed = JSON.parse(jsonMatch[0]);
-      if (Array.isArray(parsed.subNodes)) {
-        return {
-          subNodes: parsed.subNodes
-            .filter((s: { label?: string }) => s && typeof s.label === 'string')
-            .slice(0, 5)
-            .map((s: { label: string; rationale?: string }) => ({
-              label: s.label,
-              rationale: s.rationale ?? '',
-            })),
-          source: 'llm',
-        };
-      }
-    } catch {
-      /* fall through to demo */
-    }
+  if (!res.ok) {
+    throw new Error(`Expand API HTTP ${res.status}`);
   }
-  return { subNodes: proposeDemo(graph, node), source: 'demo' };
+  const data = (await res.json()) as ExpandResult;
+  return data;
 }
 
+/** DEMO mode (client-side fallback when the route is unreachable). */
 function proposeDemo(graph: MindGraph, node: MindNode): ProposedSubNode[] {
   const subNodes: ProposedSubNode[] = [];
   // From connections: each neighbor becomes a proposed sub-node
